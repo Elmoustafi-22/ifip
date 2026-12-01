@@ -53,6 +53,8 @@ export const sendMarketingCampaignBatch = async (id: string): Promise<MarketingC
   (await authClient.post<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}/send-batch`)).data.campaign;
 export const resumeMarketingCampaign = async (id: string): Promise<MarketingCampaign> =>
   (await authClient.post<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}/resume`)).data.campaign;
+export const deleteMarketingCampaign = async (id: string): Promise<{ id: string; message: string }> =>
+  (await authClient.delete<{ id: string; message: string }>(`/admin/marketing-campaigns/${id}`)).data;
 export interface MarketingImportResult {
   imported: number; alreadySubscribed: number; suppressed: number; invalid: number; duplicates: number; eligible: number;
   invalidRows: { row: number; reason: string }[]; consentDate: null; message: string;

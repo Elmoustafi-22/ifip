@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createMarketingCampaign, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, updateMarketingCampaignAudience, type MarketingCampaign, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
+import { createMarketingCampaign, deleteMarketingCampaign, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, updateMarketingCampaignAudience, type MarketingCampaign, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]";
@@ -74,6 +74,9 @@ export default function MarketingCampaignsPage() {
   const [contactToRemove, setContactToRemove] = useState<MarketingContact | null>(null);
   const [removingContact, setRemovingContact] = useState(false);
   const contactDialogRef = useRef<HTMLDialogElement>(null);
+  const [campaignToDelete, setCampaignToDelete] = useState<MarketingCampaign | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
+  const deleteCampaignDialogRef = useRef<HTMLDialogElement>(null);
   const [queuedCampaign, setQueuedCampaign] = useState<MarketingCampaign | null>(null);
   const batchDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -95,6 +98,10 @@ export default function MarketingCampaignsPage() {
     const dialog = contactDialogRef.current;
     if (contactToRemove && dialog && !dialog.open) dialog.showModal();
   }, [contactToRemove]);
+  useEffect(() => {
+    const dialog = deleteCampaignDialogRef.current;
+    if (campaignToDelete && dialog && !dialog.open) dialog.showModal();
+  }, [campaignToDelete]);
 
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setNotice("");
@@ -194,6 +201,19 @@ export default function MarketingCampaignsPage() {
       void refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update the campaign audience."); }
     finally { setEditingAudienceSaving(false); }
+  };
+  const confirmDeleteCampaign = async () => {
+    if (!campaignToDelete) return;
+    setDeletingCampaign(true); setError(""); setNotice("");
+    try {
+      const result = await deleteMarketingCampaign(campaignToDelete.id);
+      setCampaigns((items) => items.filter((item) => item.id !== result.id));
+      deleteCampaignDialogRef.current?.close();
+      setNotice(result.message);
+      if (recipientCampaignId === result.id) { setRecipientCampaignId(""); setRecipientPage([]); }
+      if (editingAudienceCampaignId === result.id) setEditingAudienceCampaignId("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to delete the campaign."); }
+    finally { setDeletingCampaign(false); }
   };
   const confirmRemoveContact = async () => {
     if (!contactToRemove) return;
@@ -413,7 +433,10 @@ export default function MarketingCampaignsPage() {
           <article key={campaign.id} className="space-y-3 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p></div>
-              <span className="rounded-full bg-[#eef4fa] px-3 py-1 text-xs font-semibold text-[#344b68]">{statusLabel[campaign.status]}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#eef4fa] px-3 py-1 text-xs font-semibold text-[#344b68]">{statusLabel[campaign.status]}</span>
+                <button type="button" disabled={campaign.status === "queued" || campaign.status === "processing"} title={campaign.status === "queued" || campaign.status === "processing" ? "Wait until sending finishes before deleting this campaign." : "Permanently delete this campaign and its recipient history."} onClick={() => setCampaignToDelete(campaign)} className={`min-h-9 rounded-lg border border-red-300 px-3 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`}>Delete campaign</button>
+              </div>
             </div>
             <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Removed from campaign: {campaign.removed} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
             <div className="space-y-2">
@@ -545,6 +568,20 @@ export default function MarketingCampaignsPage() {
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" disabled={removingContact} onClick={() => contactDialogRef.current?.close()} className={`min-h-11 rounded-lg border border-[#aebdd0] px-4 text-sm font-semibold text-[#34445d] hover:bg-[#f5f7fa] disabled:opacity-60 ${focus}`}>Cancel</button>
             <button type="button" disabled={removingContact} onClick={() => void confirmRemoveContact()} className={`min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{removingContact ? "Removing…" : "Remove contact"}</button>
+          </div>
+        </div>}
+      </dialog>
+      <dialog ref={deleteCampaignDialogRef} onClose={() => setCampaignToDelete(null)} aria-labelledby="delete-campaign-title" className="m-auto w-[min(100%-2rem,30rem)] rounded-xl border border-[#cbd8e8] bg-white p-0 text-[#101f3f] shadow-2xl backdrop:bg-[#101f3f]/50">
+        {campaignToDelete && <div className="space-y-5 p-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-red-700">Delete campaign</p>
+            <h2 id="delete-campaign-title" className="mt-1 text-xl font-bold">Permanently delete this campaign?</h2>
+            <p className="mt-3 break-words text-sm font-semibold text-[#101f3f]">{campaignToDelete.name}</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#465a74]">This removes the campaign and its recipient history from IFIP. Emails already sent cannot be recalled. This action cannot be undone.</p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" disabled={deletingCampaign} onClick={() => deleteCampaignDialogRef.current?.close()} className={`min-h-11 rounded-lg border border-[#aebdd0] px-4 text-sm font-semibold text-[#34445d] hover:bg-[#f5f7fa] disabled:opacity-60 ${focus}`}>Cancel</button>
+            <button type="button" disabled={deletingCampaign} onClick={() => void confirmDeleteCampaign()} className={`min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{deletingCampaign ? "Deleting…" : "Delete campaign"}</button>
           </div>
         </div>}
       </dialog>

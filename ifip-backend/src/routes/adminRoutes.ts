@@ -1,6 +1,6 @@
 import { createReminderJob, getReminderJob } from '../controllers/reminderJobController.js';
 import { importMarketingContacts, listMarketingContacts, previewMarketingContacts, removeMarketingContact } from '../controllers/marketingImportController.js';
-import { createMarketingCampaign, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, queueMarketingCampaignBatch, resumeMarketingCampaign, updateMarketingCampaignAudience } from '../controllers/marketingCampaignController.js';
+import { createMarketingCampaign, deleteMarketingCampaign, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, queueMarketingCampaignBatch, resumeMarketingCampaign, updateMarketingCampaignAudience } from '../controllers/marketingCampaignController.js';
 import { Router } from 'express';
 import { approveBankTransfer, attachEmailedTransferProof, downloadTransferReceipt, resendTransferSetup, reviewBankTransfer, uploadTransferReceipt } from '../controllers/bankTransferController.js';
 import { recordHiringOutcome } from '../controllers/hiringOutcomeController.js';
@@ -147,6 +147,7 @@ router.get('/audit-logs', authorize('superadmin'), getAuditLogs);
 router.get('/marketing-campaigns', listMarketingCampaigns);
 router.post('/marketing-campaigns', createMarketingCampaign);
 router.get('/marketing-campaigns/:id', getMarketingCampaign);
+router.delete('/marketing-campaigns/:id', deleteMarketingCampaign);
 router.get('/marketing-campaigns/:id/preview', previewMarketingCampaign);
 router.get('/marketing-campaigns/:id/recipients', listMarketingCampaignRecipients);
 router.get('/marketing-campaigns/:id/audience', getMarketingCampaignAudience);

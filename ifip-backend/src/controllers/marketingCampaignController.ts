@@ -70,6 +70,21 @@ export async function getMarketingCampaign(req: Request, res: Response) {
     res.json({ campaign: campaignSummary(campaign) });
 }
 
+export async function deleteMarketingCampaign(req: Request, res: Response) {
+    const campaignId = String(req.params.id);
+    if (!Types.ObjectId.isValid(campaignId)) { res.status(400).json({ message: 'Invalid campaign ID.' }); return; }
+    const campaign = await MarketingCampaign.findOneAndDelete({
+        _id: campaignId,
+        status: { $nin: ['queued', 'processing'] },
+    }).select('name recipients');
+    if (!campaign) {
+        const exists = await MarketingCampaign.exists({ _id: campaignId });
+        res.status(exists ? 409 : 404).json({ message: exists ? 'A queued or sending campaign cannot be deleted.' : 'Campaign not found.' }); return;
+    }
+    void logAction(req, 'MARKETING_CAMPAIGN_DELETED', `Deleted campaign ${campaign._id} (${campaign.recipients.length} recipient records)`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.json({ id: String(campaign._id), message: 'Campaign and its recipient history were deleted.' });
+}
+
 export async function previewMarketingCampaign(req: Request, res: Response) {
     const campaign = await MarketingCampaign.findById(req.params.id).select('subject message').lean();
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
