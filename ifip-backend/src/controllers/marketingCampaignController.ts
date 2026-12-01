@@ -9,7 +9,7 @@ export async function listMarketingCampaigns(_req: Request, res: Response) {
 }
 
 export async function createMarketingCampaign(req: Request, res: Response) {
-    const { name, subject, message, batchSize = 400 } = req.body ?? {};
+    const { name, subject, message, batchSize } = req.body ?? {};
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
         typeof subject !== 'string' || !subject.trim() || subject.length > 250 ||
         typeof message !== 'string' || !message.trim() || message.length > 30000 ||

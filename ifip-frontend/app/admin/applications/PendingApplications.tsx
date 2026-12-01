@@ -108,6 +108,8 @@ export default function PendingApplications() {
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
   const [includeResumeLink, setIncludeResumeLink] = useState(true);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [previewApplicantId, setPreviewApplicantId] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
   const [composeError, setComposeError] = useState("");
 
@@ -379,6 +381,8 @@ export default function PendingApplications() {
 
   const openEmailModal = (applicant: PendingApplicant) => {
     setComposeError("");
+    setShowEmailPreview(false);
+    setPreviewApplicantId(applicant._id);
     setEmailModalApplicant(applicant);
     setIsBulkEmailModalOpen(false);
     loadEmailTemplate("expiration_reminder", applicant);
@@ -390,15 +394,26 @@ export default function PendingApplications() {
       return;
     }
     setComposeError("");
+    setShowEmailPreview(false);
+    setPreviewApplicantId(selectedApplicantIds[0] || "");
     setEmailModalApplicant(null);
     setIsBulkEmailModalOpen(true);
     loadEmailTemplate("expiration_reminder");
   };
 
   const composerRecipientCount = (isBulkEmailModalOpen ? selectedApplicantIds.length : 1);
+  const previewRecipients = isBulkEmailModalOpen
+    ? applicants.filter((applicant) => selectedApplicantIds.includes(applicant._id))
+    : emailModalApplicant ? [emailModalApplicant] : [];
+  const previewApplicant = previewRecipients.find((applicant) => applicant._id === previewApplicantId)
+    ?? previewRecipients[0];
+  const previewFirstName = previewApplicant?.fullName?.trim().split(/\s+/)[0] || "Applicant";
+  const renderPersonalizedText = (value: string) => value
+    .replace(/\{\{firstName\}\}/g, previewFirstName)
+    .replace(/\{\{currentStep\}\}/g, String(previewApplicant?.currentStep ?? "—"));
 
   const handleSendEmail = async () => {
-    if (sendingEmail || composerRecipientCount === 0 || reminderJob.blocked) return;
+    if (!showEmailPreview || sendingEmail || composerRecipientCount === 0 || reminderJob.blocked) return;
     if (!emailSubject.trim() || !emailBody.trim()) {
       setComposeError("Enter an email subject and message.");
       return;
@@ -946,7 +961,7 @@ export default function PendingApplications() {
       {/* CUSTOM EMAIL COMPOSER MODAL (SINGLE OR BULK) */}
       {(emailModalApplicant || isBulkEmailModalOpen) && (
         <PendingDialog labelledBy="pending-email-title" busy={sendingEmail} onDismiss={() => { setEmailModalApplicant(null); setIsBulkEmailModalOpen(false); }}>
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden motion-safe:animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] shadow-2xl border border-slate-200 overflow-hidden motion-safe:animate-in fade-in zoom-in-95 duration-200 flex flex-col">
             {/* Modal Header */}
             <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -978,7 +993,7 @@ export default function PendingApplications() {
             </div>
 
             {/* Modal Body */}
-            <div className="p-4 sm:p-6 space-y-4 text-xs">
+            <div className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto">
               <p className="text-sm text-slate-700">Recipient scope: {cohortScope}. The email is about each recipient’s saved IFIP application.</p>
               {!reminderJob.job && composeError && <p role="alert" className="text-red-700">{composeError}</p>}
               {reminderJob.job && <p role="status" className="text-sky-800">The send request is saved. Close this composer to follow its progress on the applicant page.</p>}
@@ -1002,6 +1017,52 @@ export default function PendingApplications() {
                 </div>
               )}
 
+              {showEmailPreview ? (
+                <section aria-labelledby="reminder-preview-heading" className="space-y-3">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h4 id="reminder-preview-heading" className="text-sm font-bold text-slate-900">Email preview</h4>
+                      <p className="mt-1 text-xs text-slate-600">Personalized for one recipient; other selected applicants receive their own name and application step.</p>
+                    </div>
+                    {isBulkEmailModalOpen && previewRecipients.length > 0 && (
+                      <label className="grid gap-1 text-xs font-semibold text-slate-700">
+                        Preview recipient
+                        <select aria-label="Preview recipient" value={previewApplicant?._id ?? ""}
+                          onChange={(event) => setPreviewApplicantId(event.target.value)}
+                          className="max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2">
+                          {previewRecipients.map((applicant) => <option key={applicant._id} value={applicant._id}>
+                            {(applicant.fullName || "Applicant") + ` — Step ${applicant.currentStep}`}
+                          </option>)}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-[#f0f4f8] p-3 sm:p-5">
+                    <div className="mx-auto max-w-[560px] overflow-hidden rounded-lg border border-[#e7e2d8] bg-white shadow-sm">
+                      <div className="border-b border-[#e7e2d8] px-5 py-5 text-center">
+                        <div className="text-lg font-bold tracking-wide text-[#000666]">IFIP</div>
+                        <div className="mx-auto mt-3 h-1 w-20 rounded bg-[#000666]" />
+                      </div>
+                      <div className="px-5 py-6 sm:px-8">
+                        <p className="mb-4 text-sm font-semibold text-slate-500">Subject: <span className="font-bold text-slate-900">{renderPersonalizedText(emailSubject) || "(No subject)"}</span></p>
+                        <div className="whitespace-pre-wrap break-words text-[15px] leading-7 text-[#454652]">{renderPersonalizedText(emailBody) || "(No message)"}</div>
+                        {includeResumeLink && <div className="py-7 text-center">
+                          <span className="inline-block rounded-md bg-[#000666] px-6 py-3 font-bold text-white">Resume Your Application Now</span>
+                          <p className="mt-2 text-[11px] text-slate-500">Sample button shown for preview; it is not an active link.</p>
+                        </div>}
+                        <div className="mt-6 border-t border-[#e7e2d8] pt-5 text-center text-xs leading-5 text-slate-600">
+                          <strong className="block text-slate-700">Need Help or Have Questions Regarding Payment?</strong>
+                          Reply directly to this email or contact IFIP support.
+                        </div>
+                      </div>
+                      <div className="border-t border-[#e7e2d8] bg-[#fdfbf7] px-5 py-4 text-center">
+                        <strong className="text-sm text-[#000666]">Islamic Finance Internship Program</strong>
+                        <p className="mt-1 text-[11px] text-slate-500">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : <>
               {/* Template Selector Dropdown */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5 uppercase tracking-wider text-[10px]">
@@ -1066,11 +1127,20 @@ export default function PendingApplications() {
                   Include direct &quot;Resume Application Now&quot; action button link
                 </label>
               </div>
+              </>}
             </div>
 
             {/* Modal Footer */}
             <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
               <button
+                onClick={() => setShowEmailPreview((current) => !current)}
+                disabled={sendingEmail}
+                className="mr-auto px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-semibold hover:bg-slate-100 transition text-xs disabled:opacity-50"
+              >
+                {showEmailPreview ? "Edit message" : "Preview email"}
+              </button>
+              <button
+                hidden={!showEmailPreview}
                 onClick={() => {
                   setEmailModalApplicant(null);
                   setIsBulkEmailModalOpen(false);
@@ -1081,7 +1151,8 @@ export default function PendingApplications() {
               </button>
               <button
                 onClick={handleSendEmail}
-                disabled={sendingEmail || composerRecipientCount === 0 || reminderJob.blocked}
+                hidden={!showEmailPreview}
+                disabled={!showEmailPreview || sendingEmail || composerRecipientCount === 0 || reminderJob.blocked}
                 className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-semibold transition shadow-sm flex items-center gap-2 text-xs"
               >
                 {sendingEmail ? (

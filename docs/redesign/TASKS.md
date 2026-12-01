@@ -7,6 +7,8 @@ See the [REG-00 through REG-08 backlog](registration/REGISTRATION_TASKS.md) and 
 
 An additional, separately authorized email marketing slice is tracked as [MKT-01](marketing/EMAIL_MARKETING_TASK.md); it does not change the registration task sequence.
 
+The pending-applicant reminder composer preview is tracked separately as MKT-02 in the Admin dashboard section below.
+
 ## Current Status
 - **Email marketing consent and campaign batches implemented locally, 27 November 2026.** Registration consent is optional and captured after OTP verification; existing participants receive an in-app choice; Admin → Email campaigns snapshots opted-in recipients and queues explicit batches; marketing unsubscribe is separate from transactional mail. TypeScript checks pass. Rendered, isolated database and OutboxStack test-mode verification remain open. See [MKT-01](marketing/EMAIL_MARKETING_TASK.md) and [verification notes](PROGRESS.md#email-marketing-consent-and-campaigns).
 - **Registration header alignment refined locally, 27 November 2026.** The approved layout removes the redundant “Already registered?” prompt, places Sign in before the mobile menu, and exposes program links on wide screens. See [verification](PROGRESS.md#registration-header-alignment).
@@ -79,6 +81,8 @@ An additional, separately authorized email marketing slice is tracked as [MKT-01
 - **Pathway overview and shared navigation implemented locally.** Interview decisions have a direct entry point, and the outcome dialog supports keyboard use and retry. See [verification and follow-up ideas](PROGRESS.md#pathway-partner-dashboard).
 
 ## Admin dashboard
+
+- **MKT-02 — Pending applicant bulk email preview.** Authorized by the user's request on 1 December 2026. The pending-applicant reminder composer now has a review step with recipient-specific first name and application step, a changeable bulk sample recipient, the optional resume action, and a send action that appears only after preview. React renders the message as text; reminder payloads, queue, selection, and eligibility rules are unchanged. Frontend TypeScript and `git diff --check` pass. Scoped ESLint reports one existing `no-explicit-any` error and two existing warnings elsewhere in the file. Rendered browser review remains open. No real email or deployment. See [verification](PROGRESS.md#pending-applicant-email-preview).
 
 - **Partners desk unified locally.** Active Partners, Partner Applications, and Intern Requests share one sidebar entry. See [verification](PROGRESS.md#unified-admin-partners-desk).
 - **Company hiring override implemented locally.** Admins can confirm a hire on an existing company placement or job application. See [verification](PROGRESS.md#company-hiring-override).

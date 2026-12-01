@@ -14,7 +14,7 @@ export default function MarketingCampaignsPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const [batchSize, setBatchSize] = useState(400);
+  const [batchSize, setBatchSize] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState("");
@@ -44,7 +44,7 @@ export default function MarketingCampaignsPage() {
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
-      const campaign = await createMarketingCampaign({ name, subject, message, batchSize });
+      const campaign = await createMarketingCampaign({ name, subject, message, batchSize: Number(batchSize) });
       setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage("");
       setNotice(`Campaign saved with ${campaign.total} opted-in recipients in its audience snapshot.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
@@ -154,8 +154,8 @@ export default function MarketingCampaignsPage() {
           <textarea required rows={7} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
         </label>
         <label className="block max-w-xs space-y-1 text-sm font-medium">Recipients per batch
-          <input required type="number" min={1} max={1000} value={batchSize} onChange={(event) => setBatchSize(Number(event.target.value))} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
-          <span className="block text-xs font-normal text-[#536a85]">Default is 400. Create the campaign first, review its audience count, then queue each batch when ready.</span>
+          <input required type="number" min={1} max={1000} value={batchSize} onChange={(event) => setBatchSize(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
+          <span className="block text-xs font-normal text-[#536a85]">Enter a batch size from 1 to 1,000. Create the campaign first, review its audience count, then queue each batch when ready.</span>
         </label>
         <button type="submit" disabled={saving} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{saving ? "Saving…" : "Save campaign"}</button>
       </form>

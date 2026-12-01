@@ -10,7 +10,7 @@ const schema = new Schema({
     name: { type: String, required: true, trim: true, maxlength: 160 },
     subject: { type: String, required: true, trim: true, maxlength: 250 },
     message: { type: String, required: true, maxlength: 30000 },
-    batchSize: { type: Number, required: true, min: 1, max: 1000, default: 400 },
+    batchSize: { type: Number, required: true, min: 1, max: 1000 },
     recipients: { type: [recipientSchema], default: [] },
     status: { type: String, enum: ['draft', 'queued', 'processing', 'ready', 'interrupted', 'completed'], default: 'draft', index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

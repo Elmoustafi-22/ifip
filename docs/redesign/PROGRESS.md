@@ -527,6 +527,12 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 - Chromium with intercepted APIs at 1280 and 375 CSS px verified reminder failure and retry, keyboard dismissal and focus return, page-scoped selection, filter pagination reset, current-results CSV, and the bank-transfer link into Payments. Staging, live email delivery, and real payment operations remain unverified.
 - `node --import tsx tests/registration-concurrency.mjs` stopped at its first provider-call assertion. The fixture expects Flutterwave for a new Nigerian checkout. The checkout implementation in HEAD already initializes those payments through Paystack.
 
+### Pending applicant email preview
+
+- Added a preview step to the existing Admin → Pending Applications email composer. It replaces the supported first-name and current-step placeholders for a sample recipient, permits changing the bulk sample recipient, and shows the optional resume button as inactive preview content. The existing reminder queue request and payload are unchanged; sending is available only after opening preview.
+- From `ifip-frontend`, `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` passed. `node node_modules/eslint/bin/eslint.js app/admin/applications/PendingApplications.tsx` reported one existing `no-explicit-any` error at line 1475 and two existing warnings at lines 239 and 1704; no diagnostic points to the preview change. `git diff --check` passed.
+- Rendered browser review for single and bulk preview, personalization, resume-button toggle and narrow-screen overflow remains open. No email was sent and no database/provider integration was run.
+
 ### Partner CV requests and intake job openings
 
 - Partner profiles display a **View CV** link when a document is available. Older records can use the CV on the intake linked by the participant's successful payment when the enrolled application has no CV field. The profile and request action use the current partner access and candidate status checks.

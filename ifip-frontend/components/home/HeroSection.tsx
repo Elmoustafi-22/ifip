@@ -77,7 +77,7 @@ export default function HeroSection() {
         </div>
         <motion.figure className="ifip-home-hero-visual" data-home-entrance initial={{ x: 34, opacity: 0.55 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.72, delay: 0.2, ease: entranceEase }}>
           <Image src="/images/homepage/career.webp" alt="Notebook and career planning materials" width={960} height={640} priority />
-          <figcaption>Prepare · Practise · Progress</figcaption>
+          <figcaption>Talent · Development · Placement</figcaption>
         </motion.figure>
       </div>
     </section>
