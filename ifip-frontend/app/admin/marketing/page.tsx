@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createMarketingCampaign, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, type MarketingCampaign, type MarketingCampaignRecipient, type MarketingContact, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
+import { createMarketingCampaign, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, updateMarketingCampaignAudience, type MarketingCampaign, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]";
@@ -9,7 +9,7 @@ const statusLabel: Record<MarketingCampaign["status"], string> = {
   draft: "Draft", queued: "Queued", processing: "Sending batch", ready: "Ready for next batch", interrupted: "Interrupted; review before continuing", completed: "Complete",
 };
 const recipientStatusLabel: Record<MarketingCampaignRecipient["status"], string> = {
-  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown",
+  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign",
 };
 
 export default function MarketingCampaignsPage() {
@@ -24,6 +24,9 @@ export default function MarketingCampaignsPage() {
   const [audienceOffset, setAudienceOffset] = useState(0);
   const [audienceTotal, setAudienceTotal] = useState(0);
   const [audienceLoading, setAudienceLoading] = useState(false);
+  const [audienceLimit, setAudienceLimit] = useState(50);
+  const [audienceSortBy, setAudienceSortBy] = useState<MarketingContactSort>("email");
+  const [audienceSortDirection, setAudienceSortDirection] = useState<"asc" | "desc">("asc");
   const [selectedAudience, setSelectedAudience] = useState<Record<string, MarketingContact>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -47,6 +50,15 @@ export default function MarketingCampaignsPage() {
   const [recipientPage, setRecipientPage] = useState<MarketingCampaignRecipient[]>([]);
   const [recipientTotal, setRecipientTotal] = useState(0);
   const [recipientLoading, setRecipientLoading] = useState(false);
+  const [recipientSearch, setRecipientSearch] = useState("");
+  const [recipientLimit, setRecipientLimit] = useState(50);
+  const [recipientSortBy, setRecipientSortBy] = useState<"email" | "name" | "status" | "updatedAt">("email");
+  const [recipientSortDirection, setRecipientSortDirection] = useState<"asc" | "desc">("asc");
+  const [editingAudienceCampaignId, setEditingAudienceCampaignId] = useState("");
+  const [editingAudienceIds, setEditingAudienceIds] = useState<string[]>([]);
+  const [lockedAudienceIds, setLockedAudienceIds] = useState<string[]>([]);
+  const [editingAudienceLoading, setEditingAudienceLoading] = useState(false);
+  const [editingAudienceSaving, setEditingAudienceSaving] = useState(false);
   const [batchRecipients, setBatchRecipients] = useState<MarketingCampaignRecipient[]>([]);
   const [batchRecipientsLoading, setBatchRecipientsLoading] = useState(false);
   const [batchRecipientsError, setBatchRecipientsError] = useState("");
@@ -56,6 +68,9 @@ export default function MarketingCampaignsPage() {
   const [contactsOffset, setContactsOffset] = useState(0);
   const [contactSearch, setContactSearch] = useState("");
   const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsLimit, setContactsLimit] = useState(50);
+  const [contactsSortBy, setContactsSortBy] = useState<MarketingContactSort>("email");
+  const [contactsSortDirection, setContactsSortDirection] = useState<"asc" | "desc">("asc");
   const [contactToRemove, setContactToRemove] = useState<MarketingContact | null>(null);
   const [removingContact, setRemovingContact] = useState(false);
   const contactDialogRef = useRef<HTMLDialogElement>(null);
@@ -121,26 +136,26 @@ export default function MarketingCampaignsPage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load the branded email preview."); setPreviewCampaignId(""); }
     finally { setPreviewLoading(false); }
   };
-  const loadRecipientPage = async (campaignId: string, offset: number) => {
+  const loadRecipientPage = async (campaignId: string, offset: number, search = recipientSearch, limit = recipientLimit, sortBy = recipientSortBy, sortDirection = recipientSortDirection) => {
     setRecipientLoading(true);
     try {
-      const result = await getMarketingCampaignRecipients(campaignId, offset, 50);
+      const result = await getMarketingCampaignRecipients(campaignId, offset, limit, undefined, search, sortBy, sortDirection);
       setRecipientCampaignId(campaignId); setRecipientOffset(result.offset); setRecipientPage(result.recipients); setRecipientTotal(result.total);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load campaign recipients."); }
     finally { setRecipientLoading(false); }
   };
-  const loadContacts = async (offset: number, search = contactSearch) => {
+  const loadContacts = async (offset: number, search = contactSearch, limit = contactsLimit, sortBy = contactsSortBy, sortDirection = contactsSortDirection) => {
     setContactsLoading(true);
     try {
-      const result = await listMarketingContacts(offset, 50, search);
+      const result = await listMarketingContacts(offset, limit, search, undefined, sortBy, sortDirection);
       setContacts(result.contacts); setContactsTotal(result.total); setContactsOffset(result.offset);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load marketing contacts."); }
     finally { setContactsLoading(false); }
   };
-  const loadAudienceContacts = async (offset: number, search = audienceSearch) => {
+  const loadAudienceContacts = async (offset: number, search = audienceSearch, limit = audienceLimit, sortBy = audienceSortBy, sortDirection = audienceSortDirection) => {
     setAudienceLoading(true);
     try {
-      const result = await listMarketingContacts(offset, 50, search, "subscribed");
+      const result = await listMarketingContacts(offset, limit, search, "subscribed", sortBy, sortDirection);
       setAudienceContacts(result.contacts); setAudienceTotal(result.total); setAudienceOffset(result.offset);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load subscribed contacts."); }
     finally { setAudienceLoading(false); }
@@ -152,6 +167,33 @@ export default function MarketingCampaignsPage() {
       else delete next[contact._id];
       return next;
     });
+  };
+  const openCampaignAudienceEditor = async (campaign: MarketingCampaign) => {
+    setEditingAudienceCampaignId(campaign.id); setEditingAudienceLoading(true); setError("");
+    try {
+      const [audience] = await Promise.all([
+        getMarketingCampaignAudience(campaign.id),
+        loadAudienceContacts(0, "", audienceLimit, audienceSortBy, audienceSortDirection),
+      ]);
+      setEditingAudienceIds(audience.selectedIds); setLockedAudienceIds(audience.lockedIds);
+    } catch (reason) { setEditingAudienceCampaignId(""); setError(reason instanceof Error ? reason.message : "Unable to load this campaign's editable audience."); }
+    finally { setEditingAudienceLoading(false); }
+  };
+  const toggleEditingAudienceContact = (contactId: string, checked: boolean) => {
+    if (lockedAudienceIds.includes(contactId)) return;
+    setEditingAudienceIds((current) => checked ? (current.includes(contactId) ? current : [...current, contactId]) : current.filter((id) => id !== contactId));
+  };
+  const saveCampaignAudience = async () => {
+    if (!editingAudienceCampaignId) return;
+    setEditingAudienceSaving(true); setError(""); setNotice("");
+    try {
+      const updated = await updateMarketingCampaignAudience(editingAudienceCampaignId, editingAudienceIds);
+      setCampaigns((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setEditingAudienceCampaignId(""); setEditingAudienceIds([]); setLockedAudienceIds([]);
+      setNotice(`Campaign audience updated. ${updated.remaining} recipients remain pending.`);
+      void refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update the campaign audience."); }
+    finally { setEditingAudienceSaving(false); }
   };
   const confirmRemoveContact = async () => {
     if (!contactToRemove) return;
@@ -253,6 +295,19 @@ export default function MarketingCampaignsPage() {
             <input id="marketing-contact-search" type="search" value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search name or email" className={`min-h-10 min-w-0 flex-1 rounded-lg border border-[#aebdd0] px-3 text-sm ${focus}`} />
             <button type="submit" disabled={contactsLoading} className={`min-h-10 rounded-lg bg-[#101f3f] px-4 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>Search</button>
           </form>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1 text-xs font-medium text-[#465a74]">Rows per page
+              <select value={contactsLimit} onChange={(event) => { const value = Number(event.target.value); setContactsLimit(value); void loadContacts(0, contactSearch, value); }} className={`block min-h-9 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>
+                {[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs font-medium text-[#465a74]">Sort by
+              <select value={contactsSortBy} onChange={(event) => { const value = event.target.value as MarketingContactSort; setContactsSortBy(value); void loadContacts(0, contactSearch, contactsLimit, value); }} className={`block min-h-9 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>
+                <option value="email">Email</option><option value="name">Name</option><option value="status">Status</option><option value="changedAt">Last preference change</option><option value="consentImportedAt">Import date</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => { const value = contactsSortDirection === "asc" ? "desc" : "asc"; setContactsSortDirection(value); void loadContacts(0, contactSearch, contactsLimit, contactsSortBy, value); }} className={`min-h-9 rounded-lg border border-[#aebdd0] px-3 text-sm font-semibold text-[#34445d] ${focus}`} aria-label={`Sort ${contactsSortDirection === "asc" ? "descending" : "ascending"}`}>{contactsSortDirection === "asc" ? "Ascending ↑" : "Descending ↓"}</button>
+          </div>
           <p className="text-xs text-[#536a85]">{contactsTotal} contacts · status reflects current marketing permission.</p>
           {contactsLoading ? <p role="status" className="text-sm text-[#536a85]">Loading contacts…</p> : <div className="overflow-x-auto rounded-lg border border-[#d8e0e8]">
             <table className="w-full min-w-[620px] text-left text-sm">
@@ -269,8 +324,8 @@ export default function MarketingCampaignsPage() {
           <div className="flex items-center justify-between gap-3 text-xs text-[#536a85]">
             <span>{contactsTotal ? `${contactsOffset + 1}–${Math.min(contactsOffset + contacts.length, contactsTotal)} of ${contactsTotal}` : "No contacts"}</span>
             <div className="flex gap-2">
-              <button type="button" disabled={contactsLoading || contactsOffset === 0} onClick={() => void loadContacts(Math.max(0, contactsOffset - 50))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
-              <button type="button" disabled={contactsLoading || contactsOffset + contacts.length >= contactsTotal} onClick={() => void loadContacts(contactsOffset + 50)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
+              <button type="button" disabled={contactsLoading || contactsOffset === 0} onClick={() => void loadContacts(Math.max(0, contactsOffset - contactsLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
+              <button type="button" disabled={contactsLoading || contactsOffset + contacts.length >= contactsTotal} onClick={() => void loadContacts(contactsOffset + contactsLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
             </div>
           </div>
         </div>}
@@ -296,8 +351,21 @@ export default function MarketingCampaignsPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="campaign-audience-search">Search subscribed contacts</label>
-            <input id="campaign-audience-search" type="search" value={audienceSearch} onChange={(event) => setAudienceSearch(event.target.value)} placeholder="Search name or email" className={`min-h-10 min-w-0 flex-1 rounded-lg border border-[#aebdd0] bg-white px-3 text-sm ${focus}`} />
+            <input id="campaign-audience-search" type="search" value={audienceSearch} onChange={(event) => setAudienceSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void loadAudienceContacts(0, audienceSearch); } }} placeholder="Search name or email" className={`min-h-10 min-w-0 flex-1 rounded-lg border border-[#aebdd0] bg-white px-3 text-sm ${focus}`} />
             <button type="button" disabled={audienceLoading} onClick={() => void loadAudienceContacts(0, audienceSearch)} className={`min-h-10 rounded-lg border border-[#879bb3] px-4 text-sm font-semibold text-[#101f3f] disabled:opacity-60 ${focus}`}>Search</button>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1 text-xs font-medium text-[#465a74]">Rows per page
+              <select value={audienceLimit} onChange={(event) => { const value = Number(event.target.value); setAudienceLimit(value); void loadAudienceContacts(0, audienceSearch, value); }} className={`block min-h-9 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>
+                {[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs font-medium text-[#465a74]">Sort by
+              <select value={audienceSortBy} onChange={(event) => { const value = event.target.value as MarketingContactSort; setAudienceSortBy(value); void loadAudienceContacts(0, audienceSearch, audienceLimit, value); }} className={`block min-h-9 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>
+                <option value="email">Email</option><option value="name">Name</option><option value="status">Status</option><option value="changedAt">Last preference change</option><option value="consentImportedAt">Import date</option>
+              </select>
+            </label>
+            <button type="button" onClick={() => { const value = audienceSortDirection === "asc" ? "desc" : "asc"; setAudienceSortDirection(value); void loadAudienceContacts(0, audienceSearch, audienceLimit, audienceSortBy, value); }} className={`min-h-9 rounded-lg border border-[#aebdd0] px-3 text-sm font-semibold text-[#34445d] ${focus}`} aria-label={`Sort ${audienceSortDirection === "asc" ? "descending" : "ascending"}`}>{audienceSortDirection === "asc" ? "Ascending ↑" : "Descending ↓"}</button>
           </div>
           {audienceLoading ? <p role="status" className="text-sm text-[#536a85]">Loading subscribed contacts…</p> : <>
             <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-white" aria-label="Select campaign recipients">
@@ -310,8 +378,8 @@ export default function MarketingCampaignsPage() {
             <div className="flex items-center justify-between gap-3 text-xs text-[#536a85]">
               <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal} subscribed contacts` : "No matching contacts"} · {Object.keys(selectedAudience).length} selected</span>
               <div className="flex gap-2">
-                <button type="button" disabled={audienceLoading || audienceOffset === 0} onClick={() => void loadAudienceContacts(Math.max(0, audienceOffset - 50))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
-                <button type="button" disabled={audienceLoading || audienceOffset + audienceContacts.length >= audienceTotal} onClick={() => void loadAudienceContacts(audienceOffset + 50)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
+                <button type="button" disabled={audienceLoading || audienceOffset === 0} onClick={() => void loadAudienceContacts(Math.max(0, audienceOffset - audienceLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
+                <button type="button" disabled={audienceLoading || audienceOffset + audienceContacts.length >= audienceTotal} onClick={() => void loadAudienceContacts(audienceOffset + audienceLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
               </div>
             </div>
             {Object.keys(selectedAudience).length > 0 && <details className="rounded border border-[#d8e0e8] bg-white px-3 py-2">
@@ -347,13 +415,29 @@ export default function MarketingCampaignsPage() {
               <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p></div>
               <span className="rounded-full bg-[#eef4fa] px-3 py-1 text-xs font-semibold text-[#344b68]">{statusLabel[campaign.status]}</span>
             </div>
-            <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
+            <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Removed from campaign: {campaign.removed} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
             <div className="space-y-2">
-              <button type="button" aria-expanded={recipientCampaignId === campaign.id} onClick={() => { if (recipientCampaignId === campaign.id) { setRecipientCampaignId(""); setRecipientPage([]); } else void loadRecipientPage(campaign.id, 0); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
+              <div className="flex flex-wrap gap-2">
+              <button type="button" aria-expanded={recipientCampaignId === campaign.id} onClick={() => { if (recipientCampaignId === campaign.id) { setRecipientCampaignId(""); setRecipientPage([]); } else { setRecipientSearch(""); setRecipientOffset(0); void loadRecipientPage(campaign.id, 0, ""); } }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
                 {recipientCampaignId === campaign.id ? "Hide exact recipients" : `View exact recipients (${campaign.total})`}
               </button>
+              {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" onClick={() => { if (editingAudienceCampaignId === campaign.id) setEditingAudienceCampaignId(""); else void openCampaignAudienceEditor(campaign); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{editingAudienceCampaignId === campaign.id ? "Close recipient selection" : "Select recipients"}</button>}
+              </div>
               {recipientCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
-                <p className="text-xs leading-relaxed text-[#536a85]">These addresses are the fixed audience snapshot for this campaign. Status shows what happened for each recipient; it does not confirm inbox placement.</p>
+                <p className="text-xs leading-relaxed text-[#536a85]">These addresses are the campaign’s current audience. You can search and page through the list. Changes apply only to future batches; status does not confirm inbox placement.</p>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="min-w-[220px] flex-1 space-y-1 text-xs font-medium text-[#465a74]">Search this campaign
+                    <input type="search" value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void loadRecipientPage(campaign.id, 0, recipientSearch); } }} placeholder="Search email or name" className={`block min-h-10 w-full rounded-lg border border-[#aebdd0] bg-white px-3 text-sm ${focus}`} />
+                  </label>
+                  <button type="button" disabled={recipientLoading} onClick={() => void loadRecipientPage(campaign.id, 0, recipientSearch)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] disabled:opacity-60 ${focus}`}>Search</button>
+                  <label className="space-y-1 text-xs font-medium text-[#465a74]">Rows per page
+                    <select value={recipientLimit} onChange={(event) => { const value = Number(event.target.value); setRecipientLimit(value); void loadRecipientPage(campaign.id, 0, recipientSearch, value); }} className={`block min-h-10 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-[#465a74]">Sort by
+                    <select value={recipientSortBy} onChange={(event) => { const value = event.target.value as typeof recipientSortBy; setRecipientSortBy(value); void loadRecipientPage(campaign.id, 0, recipientSearch, recipientLimit, value); }} className={`block min-h-10 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}><option value="email">Email</option><option value="name">Name</option><option value="status">Status</option><option value="updatedAt">Last update</option></select>
+                  </label>
+                  <button type="button" onClick={() => { const value = recipientSortDirection === "asc" ? "desc" : "asc"; setRecipientSortDirection(value); void loadRecipientPage(campaign.id, 0, recipientSearch, recipientLimit, recipientSortBy, value); }} className={`min-h-10 rounded-lg border border-[#aebdd0] px-3 text-sm font-semibold text-[#34445d] ${focus}`}>{recipientSortDirection === "asc" ? "Ascending ↑" : "Descending ↓"}</button>
+                </div>
                 {recipientLoading ? <p role="status" className="text-sm text-[#536a85]">Loading recipients…</p> : <>
                   <ul className="max-h-72 divide-y divide-[#d8e0e8] overflow-auto" aria-label={`Recipients for ${campaign.name}`}>
                     {recipientPage.map((recipient, index) => <li key={`${recipient.email}-${recipientOffset + index}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
@@ -364,9 +448,51 @@ export default function MarketingCampaignsPage() {
                   <div className="flex items-center justify-between gap-3 text-xs text-[#536a85]">
                     <span>{recipientTotal ? `${recipientOffset + 1}–${Math.min(recipientOffset + recipientPage.length, recipientTotal)} of ${recipientTotal}` : "No recipients"}</span>
                     <div className="flex gap-2">
-                      <button type="button" disabled={recipientLoading || recipientOffset === 0} onClick={() => void loadRecipientPage(campaign.id, Math.max(0, recipientOffset - 50))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
-                      <button type="button" disabled={recipientLoading || recipientOffset + recipientPage.length >= recipientTotal} onClick={() => void loadRecipientPage(campaign.id, recipientOffset + 50)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
+                      <button type="button" disabled={recipientLoading || recipientOffset === 0} onClick={() => void loadRecipientPage(campaign.id, Math.max(0, recipientOffset - recipientLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
+                      <button type="button" disabled={recipientLoading || recipientOffset + recipientPage.length >= recipientTotal} onClick={() => void loadRecipientPage(campaign.id, recipientOffset + recipientLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
                     </div>
+                  </div>
+                </>}
+              </div>}
+              {editingAudienceCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#cbd8e8] bg-white p-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#101f3f]">Choose who should receive future batches</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Checked contacts are included. Uncheck a contact to remove them. Contacts already sent, failed, or with an uncertain outcome are locked and cannot be re-sent in this campaign.</p>
+                </div>
+                {editingAudienceLoading || audienceLoading ? <p role="status" className="text-sm text-[#536a85]">Loading contacts…</p> : <>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="min-w-[220px] flex-1 space-y-1 text-xs font-medium text-[#465a74]">Search subscribed contacts
+                      <input type="search" value={audienceSearch} onChange={(event) => setAudienceSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void loadAudienceContacts(0, audienceSearch); } }} className={`block min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm ${focus}`} placeholder="Search email or name" />
+                    </label>
+                    <button type="button" disabled={audienceLoading} onClick={() => void loadAudienceContacts(0, audienceSearch)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] disabled:opacity-60 ${focus}`}>Search</button>
+                    <label className="space-y-1 text-xs font-medium text-[#465a74]">Rows per page
+                      <select value={audienceLimit} onChange={(event) => { const value = Number(event.target.value); setAudienceLimit(value); void loadAudienceContacts(0, audienceSearch, value); }} className={`block min-h-10 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}>{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                    </label>
+                    <label className="space-y-1 text-xs font-medium text-[#465a74]">Sort by
+                      <select value={audienceSortBy} onChange={(event) => { const value = event.target.value as MarketingContactSort; setAudienceSortBy(value); void loadAudienceContacts(0, audienceSearch, audienceLimit, value); }} className={`block min-h-10 rounded-lg border border-[#aebdd0] bg-white px-2 text-sm ${focus}`}><option value="email">Email</option><option value="name">Name</option><option value="status">Status</option><option value="changedAt">Last preference change</option><option value="consentImportedAt">Import date</option></select>
+                    </label>
+                    <button type="button" onClick={() => { const value = audienceSortDirection === "asc" ? "desc" : "asc"; setAudienceSortDirection(value); void loadAudienceContacts(0, audienceSearch, audienceLimit, audienceSortBy, value); }} className={`min-h-10 rounded-lg border border-[#aebdd0] px-3 text-sm font-semibold text-[#34445d] ${focus}`}>{audienceSortDirection === "asc" ? "Ascending ↑" : "Descending ↓"}</button>
+                  </div>
+                  <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-[#f8fafc]" aria-label="Select campaign recipients">
+                    {audienceContacts.map((contact) => {
+                      const locked = lockedAudienceIds.includes(contact._id);
+                      return <li key={contact._id} className="flex items-start gap-3 px-3 py-2">
+                        <input id={`edit-audience-${campaign.id}-${contact._id}`} type="checkbox" checked={locked || editingAudienceIds.includes(contact._id)} disabled={locked || editingAudienceSaving} onChange={(event) => toggleEditingAudienceContact(contact._id, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-60" />
+                        <label htmlFor={`edit-audience-${campaign.id}-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{locked && <span className="block text-xs text-[#536a85]">Already processed in this campaign</span>}</label>
+                      </li>;
+                    })}
+                    {!audienceContacts.length && <li className="p-3 text-sm text-[#536a85]">No subscribed contacts match.</li>}
+                  </ul>
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#536a85]">
+                    <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal}` : "No matching contacts"} · {editingAudienceIds.length} selected for future batches · {lockedAudienceIds.length} locked</span>
+                    <div className="flex gap-2">
+                      <button type="button" disabled={audienceLoading || audienceOffset === 0} onClick={() => void loadAudienceContacts(Math.max(0, audienceOffset - audienceLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
+                      <button type="button" disabled={audienceLoading || audienceOffset + audienceContacts.length >= audienceTotal} onClick={() => void loadAudienceContacts(audienceOffset + audienceLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" disabled={editingAudienceSaving} onClick={() => { setEditingAudienceCampaignId(""); setEditingAudienceIds([]); setLockedAudienceIds([]); }} className={`min-h-10 rounded-lg border border-[#aebdd0] px-4 text-sm font-semibold text-[#34445d] ${focus}`}>Cancel</button>
+                    <button type="button" disabled={editingAudienceSaving || editingAudienceLoading} onClick={() => void saveCampaignAudience()} className={`min-h-10 rounded-lg bg-[#101f3f] px-4 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{editingAudienceSaving ? "Saving…" : "Save recipient selection"}</button>
                   </div>
                 </>}
               </div>}

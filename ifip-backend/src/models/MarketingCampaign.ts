@@ -2,7 +2,7 @@ import { Schema, model } from 'mongoose';
 
 const recipientSchema = new Schema({
     subscriberId: { type: Schema.Types.ObjectId, ref: 'MarketingSubscriber', required: true },
-    status: { type: String, enum: ['pending', 'sending', 'accepted', 'failed', 'skipped', 'unknown'], default: 'pending' },
+    status: { type: String, enum: ['pending', 'sending', 'accepted', 'failed', 'skipped', 'unknown', 'removed'], default: 'pending' },
     updatedAt: Date,
 }, { _id: false });
 
@@ -28,6 +28,6 @@ export function campaignSummary(campaign: any) {
         batchSize: campaign.batchSize, status: campaign.status, total: recipients.length,
         audienceMode: campaign.audienceMode ?? 'all_subscribed',
         accepted: count('accepted'), failed: count('failed'), skipped: count('skipped'),
-        remaining: count('pending'), sending: count('sending'), unknown: count('unknown'), createdAt: campaign.createdAt, updatedAt: campaign.updatedAt,
+        remaining: count('pending'), sending: count('sending'), unknown: count('unknown'), removed: count('removed'), createdAt: campaign.createdAt, updatedAt: campaign.updatedAt,
     };
 }

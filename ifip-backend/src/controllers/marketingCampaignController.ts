@@ -85,24 +85,97 @@ export async function listMarketingCampaignRecipients(req: Request, res: Respons
     const isBatchRequest = requestedStatus === 'pending';
     if (requestedStatus && !isBatchRequest) { res.status(400).json({ message: 'Unsupported recipient status filter.' }); return; }
     const limit = Number.isFinite(limitRaw) ? Math.min(isBatchRequest ? 1000 : 100, Math.max(1, limitRaw)) : 50;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120).toLowerCase() : '';
+    const sortableFields = ['email', 'name', 'status', 'updatedAt'];
+    const sortBy = typeof req.query.sortBy === 'string' && sortableFields.includes(req.query.sortBy) ? req.query.sortBy : 'email';
+    const sortDirection = req.query.sortDirection === 'desc' ? -1 : 1;
     const campaign = await MarketingCampaign.findById(req.params.id).select('recipients').lean();
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
     const audience = isBatchRequest ? campaign.recipients.filter((recipient: any) => recipient.status === 'pending') : campaign.recipients;
-    const page = audience.slice(offset, offset + limit);
-    const subscribers = await MarketingSubscriber.find({ _id: { $in: page.map((recipient: any) => recipient.subscriberId) } }).select('email name').lean();
+    const subscribers = await MarketingSubscriber.find({ _id: { $in: audience.map((recipient: any) => recipient.subscriberId) } }).select('email name').lean();
     const subscribersById = new Map(subscribers.map((subscriber: any) => [String(subscriber._id), subscriber]));
-    res.json({
-        total: audience.length, offset, limit,
-        recipients: page.map((recipient: any) => {
-            const subscriber = subscribersById.get(String(recipient.subscriberId));
-            return {
-                email: subscriber?.email ?? '[contact record unavailable]',
-                name: subscriber?.name ?? '',
-                status: recipient.status,
-                updatedAt: recipient.updatedAt ?? null,
-            };
-        }),
+    let rows = audience.map((recipient: any) => {
+        const subscriber = subscribersById.get(String(recipient.subscriberId));
+        return {
+            subscriberId: String(recipient.subscriberId),
+            email: subscriber?.email ?? '[contact record unavailable]',
+            name: subscriber?.name ?? '',
+            status: recipient.status,
+            updatedAt: recipient.updatedAt ?? null,
+        };
     });
+    if (search && !isBatchRequest) rows = rows.filter((recipient: any) => recipient.email.toLowerCase().includes(search) || recipient.name.toLowerCase().includes(search));
+    if (!isBatchRequest) rows.sort((a: any, b: any) => String(a[sortBy] ?? '').localeCompare(String(b[sortBy] ?? ''), undefined, { sensitivity: 'base' }) * sortDirection || a.subscriberId.localeCompare(b.subscriberId));
+    const page = rows.slice(offset, offset + limit);
+    res.json({
+        total: rows.length, offset, limit, recipients: page,
+    });
+}
+
+export async function getMarketingCampaignAudience(req: Request, res: Response) {
+    const campaign = await MarketingCampaign.findById(req.params.id).select('status recipients').lean();
+    if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
+    if (!['draft', 'ready'].includes(campaign.status)) { res.status(409).json({ message: 'This campaign audience cannot be edited while sending or after completion.' }); return; }
+    const selectedIds: string[] = [];
+    const lockedIds: string[] = [];
+    for (const recipient of campaign.recipients as any[]) {
+        const id = String(recipient.subscriberId);
+        if (recipient.status === 'pending') selectedIds.push(id);
+        else if (recipient.status !== 'removed') lockedIds.push(id);
+    }
+    res.json({ selectedIds, lockedIds });
+}
+
+export async function updateMarketingCampaignAudience(req: Request, res: Response) {
+    const campaignId = String(req.params.id);
+    const rawIds = req.body?.subscriberIds;
+    if (!Types.ObjectId.isValid(campaignId) || !Array.isArray(rawIds) || rawIds.length > 50000 || rawIds.some((id: unknown) => typeof id !== 'string' || !Types.ObjectId.isValid(id))) {
+        res.status(400).json({ message: 'Submit a valid list of subscribed contact IDs.' }); return;
+    }
+    const selectedIds = rawIds as string[];
+    const selectedSet = new Set(selectedIds);
+    if (selectedSet.size !== selectedIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
+    const campaign = await MarketingCampaign.findById(campaignId).select('status recipients updatedAt').lean();
+    if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
+    if (!['draft', 'ready'].includes(campaign.status)) { res.status(409).json({ message: 'This campaign audience can only be changed before a batch is queued.' }); return; }
+
+    const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed' }).select('_id').lean();
+    if (subscribed.length !== selectedIds.length) { res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the list and try again.' }); return; }
+    const now = new Date();
+    const priorIds = new Set<string>();
+    for (const recipient of campaign.recipients as any[]) {
+        const id = String(recipient.subscriberId);
+        if (selectedSet.has(id) && !['pending', 'removed'].includes(recipient.status)) {
+            res.status(409).json({ message: 'A contact with a completed or uncertain send cannot be added to another batch of this campaign.' }); return;
+        }
+    }
+    const nextRecipients = (campaign.recipients as any[]).map((recipient) => {
+        const id = String(recipient.subscriberId);
+        priorIds.add(id);
+        if (recipient.status === 'pending') {
+            selectedSet.delete(id);
+            return selectedIds.includes(id) ? recipient : { ...recipient, status: 'removed', updatedAt: now };
+        }
+        if (recipient.status === 'removed' && selectedSet.has(id)) {
+            selectedSet.delete(id);
+            return { ...recipient, status: 'pending', updatedAt: now };
+        }
+        return recipient;
+    });
+    for (const id of selectedSet) {
+        if (priorIds.has(id)) { res.status(409).json({ message: 'A contact with a completed or uncertain send cannot be re-added to this campaign.' }); return; }
+        nextRecipients.push({ subscriberId: new Types.ObjectId(id), status: 'pending' });
+    }
+    const updated = await MarketingCampaign.findOneAndUpdate(
+        { _id: campaign._id, status: { $in: ['draft', 'ready'] }, updatedAt: campaign.updatedAt },
+        { $set: { recipients: nextRecipients, audienceMode: 'selected' } },
+        { returnDocument: 'after' },
+    );
+    if (!updated) { res.status(409).json({ message: 'The campaign changed while you were editing. Refresh the audience and try again.' }); return; }
+    const added = nextRecipients.filter((recipient: any) => recipient.status === 'pending').length - (campaign.recipients as any[]).filter((recipient: any) => recipient.status === 'pending').length;
+    const removed = nextRecipients.filter((recipient: any) => recipient.status === 'removed').length - (campaign.recipients as any[]).filter((recipient: any) => recipient.status === 'removed').length;
+    void logAction(req, 'MARKETING_CAMPAIGN_AUDIENCE_UPDATED', `Updated campaign ${campaign._id} audience; pending added ${Math.max(0, added)}, removed ${Math.max(0, removed)}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.json({ campaign: campaignSummary(updated) });
 }
 
 export async function resumeMarketingCampaign(req: Request, res: Response) {

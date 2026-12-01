@@ -30,16 +30,20 @@ export async function listMarketingContacts(req: Request, res: Response) {
     const offsetRaw = Number.parseInt(String(req.query.offset ?? '0'), 10);
     const limitRaw = Number.parseInt(String(req.query.limit ?? '50'), 10);
     const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
-    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
+    const pageLimits = [10, 25, 50, 100];
+    const limit = Number.isFinite(limitRaw) && pageLimits.includes(limitRaw) ? limitRaw : 50;
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
     const status = typeof req.query.status === 'string' ? req.query.status : '';
     if (status && !['unknown', 'subscribed', 'declined', 'unsubscribed'].includes(status)) { res.status(400).json({ message: 'Unsupported contact status.' }); return; }
+    const sortableFields = ['email', 'name', 'status', 'changedAt', 'consentImportedAt'];
+    const sortBy = typeof req.query.sortBy === 'string' && sortableFields.includes(req.query.sortBy) ? req.query.sortBy : 'email';
+    const sortDirection = req.query.sortDirection === 'desc' ? -1 : 1;
     const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const query: Record<string, unknown> = {};
     if (escapedSearch) query.$or = [{ email: new RegExp(escapedSearch, 'i') }, { name: new RegExp(escapedSearch, 'i') }];
     if (status) query.status = status;
     const [contacts, total] = await Promise.all([
-        MarketingSubscriber.find(query).select('email name status source consentImportedAt changedAt').sort({ email: 1 }).skip(offset).limit(limit).lean(),
+        MarketingSubscriber.find(query).select('email name status source consentImportedAt changedAt').sort({ [sortBy]: sortDirection, _id: 1 }).skip(offset).limit(limit).lean(),
         MarketingSubscriber.countDocuments(query),
     ]);
     res.json({ contacts, total, offset, limit });

@@ -22,7 +22,7 @@ export const unsubscribeMarketing = async (token: string): Promise<void> => {
 export interface MarketingCampaign {
   id: string; name: string; subject: string; message: string; batchSize: number; audienceMode: "selected" | "all_subscribed";
   status: "draft" | "queued" | "processing" | "ready" | "interrupted" | "completed";
-  total: number; accepted: number; failed: number; skipped: number; remaining: number; unknown: number;
+  total: number; accepted: number; failed: number; skipped: number; remaining: number; unknown: number; removed: number;
   sending: number;
   createdAt: string; updatedAt: string;
 }
@@ -33,15 +33,20 @@ export const createMarketingCampaign = async (payload: { name: string; subject: 
 export const previewMarketingCampaign = async (id: string): Promise<string> =>
   (await authClient.get<{ html: string }>(`/admin/marketing-campaigns/${id}/preview`)).data.html;
 export interface MarketingCampaignRecipient {
-  email: string; name: string; status: "pending" | "sending" | "accepted" | "failed" | "skipped" | "unknown"; updatedAt: string | null;
+  subscriberId: string; email: string; name: string; status: "pending" | "sending" | "accepted" | "failed" | "skipped" | "unknown" | "removed"; updatedAt: string | null;
 }
-export const getMarketingCampaignRecipients = async (id: string, offset = 0, limit = 50, status?: "pending"): Promise<{ total: number; offset: number; limit: number; recipients: MarketingCampaignRecipient[] }> =>
-  (await authClient.get<{ total: number; offset: number; limit: number; recipients: MarketingCampaignRecipient[] }>(`/admin/marketing-campaigns/${id}/recipients`, { params: { offset, limit, ...(status ? { status } : {}) } })).data;
+export const getMarketingCampaignRecipients = async (id: string, offset = 0, limit = 50, status?: "pending", search = "", sortBy: "email" | "name" | "status" | "updatedAt" = "email", sortDirection: "asc" | "desc" = "asc"): Promise<{ total: number; offset: number; limit: number; recipients: MarketingCampaignRecipient[] }> =>
+  (await authClient.get<{ total: number; offset: number; limit: number; recipients: MarketingCampaignRecipient[] }>(`/admin/marketing-campaigns/${id}/recipients`, { params: { offset, limit, search, sortBy, sortDirection, ...(status ? { status } : {}) } })).data;
+export const getMarketingCampaignAudience = async (id: string): Promise<{ selectedIds: string[]; lockedIds: string[] }> =>
+  (await authClient.get<{ selectedIds: string[]; lockedIds: string[] }>(`/admin/marketing-campaigns/${id}/audience`)).data;
+export const updateMarketingCampaignAudience = async (id: string, subscriberIds: string[]): Promise<MarketingCampaign> =>
+  (await authClient.put<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}/audience`, { subscriberIds })).data.campaign;
 export interface MarketingContact {
   _id: string; email: string; name?: string; status: MarketingConsentStatus; source?: string; consentImportedAt?: string; changedAt?: string;
 }
-export const listMarketingContacts = async (offset = 0, limit = 50, search = "", status?: MarketingConsentStatus): Promise<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }> =>
-  (await authClient.get<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }>("/admin/marketing-subscribers", { params: { offset, limit, search, ...(status ? { status } : {}) } })).data;
+export type MarketingContactSort = "email" | "name" | "status" | "changedAt" | "consentImportedAt";
+export const listMarketingContacts = async (offset = 0, limit = 50, search = "", status?: MarketingConsentStatus, sortBy: MarketingContactSort = "email", sortDirection: "asc" | "desc" = "asc"): Promise<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }> =>
+  (await authClient.get<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }>("/admin/marketing-subscribers", { params: { offset, limit, search, sortBy, sortDirection, ...(status ? { status } : {}) } })).data;
 export const removeMarketingContact = async (id: string): Promise<{ message: string }> =>
   (await authClient.delete<{ message: string }>(`/admin/marketing-subscribers/${id}`)).data;
 export const sendMarketingCampaignBatch = async (id: string): Promise<MarketingCampaign> =>
