@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
+import { MarketingCampaign } from '../models/MarketingCampaign.js';
 import { parseMarketingContactsCsv } from '../utils/marketingContactsCsv.js';
 import { logAction } from '../utils/auditLogger.js';
 
@@ -23,6 +24,43 @@ export async function previewMarketingContacts(req: Request, res: Response) {
         valid: parsed.contacts.length, importable, alreadySubscribed, suppressed,
         invalid: parsed.issues.length, duplicates: parsed.duplicates, invalidRows: parsed.issues.slice(0, 20),
     });
+}
+
+export async function listMarketingContacts(req: Request, res: Response) {
+    const offsetRaw = Number.parseInt(String(req.query.offset ?? '0'), 10);
+    const limitRaw = Number.parseInt(String(req.query.limit ?? '50'), 10);
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    if (status && !['unknown', 'subscribed', 'declined', 'unsubscribed'].includes(status)) { res.status(400).json({ message: 'Unsupported contact status.' }); return; }
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const query: Record<string, unknown> = {};
+    if (escapedSearch) query.$or = [{ email: new RegExp(escapedSearch, 'i') }, { name: new RegExp(escapedSearch, 'i') }];
+    if (status) query.status = status;
+    const [contacts, total] = await Promise.all([
+        MarketingSubscriber.find(query).select('email name status source consentImportedAt changedAt').sort({ email: 1 }).skip(offset).limit(limit).lean(),
+        MarketingSubscriber.countDocuments(query),
+    ]);
+    res.json({ contacts, total, offset, limit });
+}
+
+export async function removeMarketingContact(req: Request, res: Response) {
+    const contactId = String(req.params.id);
+    if (!Types.ObjectId.isValid(contactId)) { res.status(400).json({ message: 'Invalid contact ID.' }); return; }
+    const contact = await MarketingSubscriber.findByIdAndUpdate(
+        contactId,
+        { $set: { status: 'unsubscribed', source: 'unsubscribe', changedAt: new Date() } },
+        { returnDocument: 'after' },
+    );
+    if (!contact) { res.status(404).json({ message: 'Contact not found.' }); return; }
+    await MarketingCampaign.updateMany(
+        { 'recipients.subscriberId': contact._id, 'recipients.status': 'pending' },
+        { $set: { 'recipients.$[recipient].status': 'skipped', 'recipients.$[recipient].updatedAt': new Date() } },
+        { arrayFilters: [{ 'recipient.subscriberId': contact._id, 'recipient.status': 'pending' }] },
+    );
+    void logAction(req, 'MARKETING_CONTACT_REMOVED', `Removed marketing contact from active audience (${contact._id})`, { targetType: 'MarketingSubscriber', targetId: String(contact._id) });
+    res.json({ message: 'Contact removed from the active marketing audience and suppressed from future campaigns.' });
 }
 
 export async function importMarketingContacts(req: Request, res: Response) {
