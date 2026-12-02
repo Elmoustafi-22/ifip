@@ -2,7 +2,7 @@ import { Schema, model } from 'mongoose';
 
 const recipientSchema = new Schema({
     subscriberId: { type: Schema.Types.ObjectId, ref: 'MarketingSubscriber', required: true },
-    status: { type: String, enum: ['pending', 'sending', 'accepted', 'failed', 'skipped', 'unknown', 'removed'], default: 'pending' },
+    status: { type: String, enum: ['pending', 'sending', 'accepted', 'failed', 'skipped', 'unknown', 'removed', 'registered'], default: 'pending' },
     updatedAt: Date,
 }, { _id: false });
 
@@ -12,6 +12,7 @@ const schema = new Schema({
     message: { type: String, required: true, maxlength: 30000 },
     batchSize: { type: Number, required: true, min: 1, max: 1000 },
     audienceMode: { type: String, enum: ['selected', 'all_subscribed'], required: true },
+    excludeRegistered: { type: Boolean, default: false },
     recipients: { type: [recipientSchema], default: [] },
     status: { type: String, enum: ['draft', 'queued', 'processing', 'ready', 'interrupted', 'completed'], default: 'draft', index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -27,7 +28,8 @@ export function campaignSummary(campaign: any) {
         id: String(campaign._id), name: campaign.name, subject: campaign.subject, message: campaign.message,
         batchSize: campaign.batchSize, status: campaign.status, total: recipients.length,
         audienceMode: campaign.audienceMode ?? 'all_subscribed',
+        excludeRegistered: campaign.excludeRegistered ?? false,
         accepted: count('accepted'), failed: count('failed'), skipped: count('skipped'),
-        remaining: count('pending'), sending: count('sending'), unknown: count('unknown'), removed: count('removed'), createdAt: campaign.createdAt, updatedAt: campaign.updatedAt,
+        remaining: count('pending'), sending: count('sending'), unknown: count('unknown'), removed: count('removed'), registeredSkipped: count('registered'), createdAt: campaign.createdAt, updatedAt: campaign.updatedAt,
     };
 }

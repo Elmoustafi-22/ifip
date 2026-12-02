@@ -3,6 +3,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { LOGO_HEADER_URL, sendMarketingEmail } from './emailService.js';
 import { createMarketingUnsubscribeToken } from '../utils/marketingUnsubscribeToken.js';
 import { env } from '../config/env.js';
+import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -38,6 +39,16 @@ async function sendOne(campaign: any, recipient: any) {
             { $set: { 'recipients.$.status': 'skipped', 'recipients.$.updatedAt': new Date() } },
         );
         return;
+    }
+    if (campaign.excludeRegistered) {
+        const registeredEmails = await getRegisteredMarketingEmails([subscriber.email]);
+        if (registeredEmails.has(subscriber.email.trim().toLowerCase())) {
+            await MarketingCampaign.updateOne(
+                { _id: campaign._id, 'recipients.subscriberId': recipient.subscriberId },
+                { $set: { 'recipients.$.status': 'registered', 'recipients.$.updatedAt': new Date() } },
+            );
+            return;
+        }
     }
     const token = createMarketingUnsubscribeToken(String(subscriber._id));
     const unsubscribeUrl = `${env.CLIENT_URL}/unsubscribe?token=${encodeURIComponent(token)}`;

@@ -5,6 +5,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { logAction } from '../utils/auditLogger.js';
 import { renderMarketingCampaignEmail } from '../services/marketingCampaigns.js';
 import { env } from '../config/env.js';
+import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
 
 export async function listMarketingCampaigns(_req: Request, res: Response) {
     const campaigns = await MarketingCampaign.find().sort({ createdAt: -1 }).limit(100).lean();
@@ -12,12 +13,13 @@ export async function listMarketingCampaigns(_req: Request, res: Response) {
 }
 
 export async function createMarketingCampaign(req: Request, res: Response) {
-    const { name, subject, message, batchSize, audienceMode, subscriberIds } = req.body ?? {};
+    const { name, subject, message, batchSize, audienceMode, subscriberIds, excludeRegistered } = req.body ?? {};
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
         typeof subject !== 'string' || !subject.trim() || subject.length > 250 ||
         typeof message !== 'string' || !message.trim() || message.length > 30000 ||
         !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000 ||
-        !['selected', 'all_subscribed'].includes(audienceMode)) {
+        !['selected', 'all_subscribed'].includes(audienceMode) ||
+        (excludeRegistered !== undefined && typeof excludeRegistered !== 'boolean')) {
         res.status(400).json({ message: 'Enter a campaign name, subject, message, batch size, and audience.' }); return;
     }
     let audienceQuery: Record<string, unknown> = { status: 'subscribed' };
@@ -30,19 +32,27 @@ export async function createMarketingCampaign(req: Request, res: Response) {
         if (uniqueIds.length !== subscriberIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
         audienceQuery = { ...audienceQuery, _id: { $in: uniqueIds } };
     }
-    const subscribers = await MarketingSubscriber.find(audienceQuery).select('_id').lean();
+    const subscribers = await MarketingSubscriber.find(audienceQuery).select('_id email').lean();
     if (audienceMode === 'selected' && subscribers.length !== subscriberIds.length) {
         res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the contact list and choose the audience again.' }); return;
     }
     if (subscribers.length > 50000) { res.status(413).json({ message: 'The eligible audience exceeds the current campaign limit.' }); return; }
-    if (!subscribers.length) { res.status(400).json({ message: 'This campaign audience is empty.' }); return; }
+    const shouldExcludeRegistered = excludeRegistered === true;
+    let audienceSubscribers = subscribers;
+    let excludedRegistered = 0;
+    if (shouldExcludeRegistered) {
+        const registeredEmails = await getRegisteredMarketingEmails(subscribers.map((subscriber) => subscriber.email));
+        audienceSubscribers = subscribers.filter((subscriber) => !registeredEmails.has(subscriber.email.trim().toLowerCase()));
+        excludedRegistered = subscribers.length - audienceSubscribers.length;
+    }
+    if (!audienceSubscribers.length) { res.status(400).json({ message: shouldExcludeRegistered ? 'No subscribed contacts remain after excluding existing applicants and participants.' : 'This campaign audience is empty.' }); return; }
     const campaign = await MarketingCampaign.create({
-        name: name.trim(), subject: subject.trim(), message: message.trim(), batchSize, audienceMode,
-        recipients: subscribers.map((subscriber) => ({ subscriberId: subscriber._id, status: 'pending' })),
+        name: name.trim(), subject: subject.trim(), message: message.trim(), batchSize, audienceMode, excludeRegistered: shouldExcludeRegistered,
+        recipients: audienceSubscribers.map((subscriber) => ({ subscriberId: subscriber._id, status: 'pending' })),
         createdBy: req.user!.id,
     });
-    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${subscribers.length}; mode ${audienceMode}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
-    res.status(201).json({ campaign: campaignSummary(campaign) });
+    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; existing registrants excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered });
 }
 
 export async function queueMarketingCampaignBatch(req: Request, res: Response) {
@@ -128,7 +138,7 @@ export async function listMarketingCampaignRecipients(req: Request, res: Respons
 }
 
 export async function getMarketingCampaignAudience(req: Request, res: Response) {
-    const campaign = await MarketingCampaign.findById(req.params.id).select('status recipients').lean();
+    const campaign = await MarketingCampaign.findById(req.params.id).select('status recipients excludeRegistered').lean();
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
     if (!['draft', 'ready'].includes(campaign.status)) { res.status(409).json({ message: 'This campaign audience cannot be edited while sending or after completion.' }); return; }
     const selectedIds: string[] = [];
@@ -138,7 +148,7 @@ export async function getMarketingCampaignAudience(req: Request, res: Response) 
         if (recipient.status === 'pending') selectedIds.push(id);
         else if (recipient.status !== 'removed') lockedIds.push(id);
     }
-    res.json({ selectedIds, lockedIds });
+    res.json({ selectedIds, lockedIds, excludeRegistered: campaign.excludeRegistered ?? false });
 }
 
 export async function updateMarketingCampaignAudience(req: Request, res: Response) {
@@ -147,15 +157,20 @@ export async function updateMarketingCampaignAudience(req: Request, res: Respons
     if (!Types.ObjectId.isValid(campaignId) || !Array.isArray(rawIds) || rawIds.length > 50000 || rawIds.some((id: unknown) => typeof id !== 'string' || !Types.ObjectId.isValid(id))) {
         res.status(400).json({ message: 'Submit a valid list of subscribed contact IDs.' }); return;
     }
-    const selectedIds = rawIds as string[];
-    const selectedSet = new Set(selectedIds);
-    if (selectedSet.size !== selectedIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
-    const campaign = await MarketingCampaign.findById(campaignId).select('status recipients updatedAt').lean();
+    let selectedIds = rawIds as string[];
+    if (new Set(selectedIds).size !== selectedIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
+    const campaign = await MarketingCampaign.findById(campaignId).select('status recipients updatedAt excludeRegistered').lean();
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
     if (!['draft', 'ready'].includes(campaign.status)) { res.status(409).json({ message: 'This campaign audience can only be changed before a batch is queued.' }); return; }
 
-    const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed' }).select('_id').lean();
+    const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed' }).select('_id email').lean();
     if (subscribed.length !== selectedIds.length) { res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the list and try again.' }); return; }
+    if (campaign.excludeRegistered) {
+        const registeredEmails = await getRegisteredMarketingEmails(subscribed.map((contact) => contact.email));
+        const registeredIds = new Set(subscribed.filter((contact) => registeredEmails.has(contact.email.trim().toLowerCase())).map((contact) => String(contact._id)));
+        selectedIds = selectedIds.filter((id) => !registeredIds.has(id));
+    }
+    const selectedSet = new Set(selectedIds);
     const now = new Date();
     const priorIds = new Set<string>();
     for (const recipient of campaign.recipients as any[]) {

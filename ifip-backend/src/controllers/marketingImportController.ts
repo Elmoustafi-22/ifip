@@ -4,6 +4,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { MarketingCampaign } from '../models/MarketingCampaign.js';
 import { parseMarketingContactsCsv } from '../utils/marketingContactsCsv.js';
 import { logAction } from '../utils/auditLogger.js';
+import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
 
 export async function previewMarketingContacts(req: Request, res: Response) {
     if (!req.file?.buffer?.length) { res.status(400).json({ message: 'Choose a CSV file to preview.' }); return; }
@@ -46,7 +47,9 @@ export async function listMarketingContacts(req: Request, res: Response) {
         MarketingSubscriber.find(query).select('email name status source consentImportedAt changedAt').sort({ [sortBy]: sortDirection, _id: 1 }).skip(offset).limit(limit).lean(),
         MarketingSubscriber.countDocuments(query),
     ]);
-    res.json({ contacts, total, offset, limit });
+    if (req.query.includeRegistrationStatus !== 'true') { res.json({ contacts, total, offset, limit }); return; }
+    const registeredEmails = await getRegisteredMarketingEmails(contacts.map((contact) => contact.email));
+    res.json({ contacts: contacts.map((contact) => ({ ...contact, isRegistered: registeredEmails.has(contact.email.trim().toLowerCase()) })), total, offset, limit });
 }
 
 export async function removeMarketingContact(req: Request, res: Response) {

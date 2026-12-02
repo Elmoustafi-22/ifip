@@ -9,7 +9,7 @@ const statusLabel: Record<MarketingCampaign["status"], string> = {
   draft: "Draft", queued: "Queued", processing: "Sending batch", ready: "Ready for next batch", interrupted: "Interrupted; review before continuing", completed: "Complete",
 };
 const recipientStatusLabel: Record<MarketingCampaignRecipient["status"], string> = {
-  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign",
+  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign", registered: "Skipped: already registered",
 };
 
 export default function MarketingCampaignsPage() {
@@ -19,6 +19,7 @@ export default function MarketingCampaignsPage() {
   const [message, setMessage] = useState("");
   const [batchSize, setBatchSize] = useState("");
   const [audienceMode, setAudienceMode] = useState<"" | "selected" | "all_subscribed">("");
+  const [excludeRegistered, setExcludeRegistered] = useState(false);
   const [audienceSearch, setAudienceSearch] = useState("");
   const [audienceContacts, setAudienceContacts] = useState<MarketingContact[]>([]);
   const [audienceOffset, setAudienceOffset] = useState(0);
@@ -110,9 +111,10 @@ export default function MarketingCampaignsPage() {
     if (audienceMode === "selected" && !subscriberIds.length) { setError("Select at least one subscribed contact for this campaign."); return; }
     setSaving(true);
     try {
-      const campaign = await createMarketingCampaign({ name, subject, message, batchSize: Number(batchSize), audienceMode, ...(audienceMode === "selected" ? { subscriberIds } : {}) });
-      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setAudienceMode(""); setSelectedAudience({}); setAudienceSearch("");
-      setNotice(`Campaign saved with ${campaign.total} opted-in recipients in its audience snapshot.`);
+      const result = await createMarketingCampaign({ name, subject, message, batchSize: Number(batchSize), audienceMode, excludeRegistered, ...(audienceMode === "selected" ? { subscriberIds } : {}) });
+      const { campaign } = result;
+      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch("");
+      setNotice(`Campaign saved with ${campaign.total} recipients${result.excludedRegistered ? `; ${result.excludedRegistered} existing applicants/participants excluded` : ""}.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
     finally { setSaving(false); }
   };
@@ -162,7 +164,7 @@ export default function MarketingCampaignsPage() {
   const loadAudienceContacts = async (offset: number, search = audienceSearch, limit = audienceLimit, sortBy = audienceSortBy, sortDirection = audienceSortDirection) => {
     setAudienceLoading(true);
     try {
-      const result = await listMarketingContacts(offset, limit, search, "subscribed", sortBy, sortDirection);
+      const result = await listMarketingContacts(offset, limit, search, "subscribed", sortBy, sortDirection, true);
       setAudienceContacts(result.contacts); setAudienceTotal(result.total); setAudienceOffset(result.offset);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load subscribed contacts."); }
     finally { setAudienceLoading(false); }
@@ -215,6 +217,8 @@ export default function MarketingCampaignsPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to delete the campaign."); }
     finally { setDeletingCampaign(false); }
   };
+  const selectedRegisteredCount = Object.values(selectedAudience).filter((contact) => contact.isRegistered).length;
+  const selectedRegisteredIncluded = excludeRegistered ? selectedRegisteredCount : 0;
   const confirmRemoveContact = async () => {
     if (!contactToRemove) return;
     setRemovingContact(true); setError(""); setNotice("");
@@ -364,10 +368,14 @@ export default function MarketingCampaignsPage() {
             <option value="all_subscribed">All currently subscribed contacts</option>
           </select>
         </label>
+        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8e0e8] bg-white p-3 text-sm leading-relaxed text-[#34445d]">
+          <input type="checkbox" checked={excludeRegistered} onChange={(event) => setExcludeRegistered(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
+          <span><strong>Exclude existing applicants and participants.</strong> Contacts with a saved IFIP application or participant account will be removed from this campaign audience when it is saved.</span>
+        </label>
         {audienceMode === "selected" && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
           <div>
             <p className="text-sm font-semibold text-[#101f3f]">Select subscribed contacts</p>
-            <p className="mt-1 text-xs text-[#536a85]">Only checked contacts will be included. CSV-imported contacts can be found here by name or email.</p>
+            <p className="mt-1 text-xs text-[#536a85]">Only checked contacts will be included. CSV-imported contacts can be found here by name or email. When the exclusion option is checked, registered contacts are omitted at save time.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="campaign-audience-search">Search subscribed contacts</label>
@@ -390,25 +398,25 @@ export default function MarketingCampaignsPage() {
           {audienceLoading ? <p role="status" className="text-sm text-[#536a85]">Loading subscribed contacts…</p> : <>
             <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-white" aria-label="Select campaign recipients">
               {audienceContacts.map((contact) => <li key={contact._id} className="flex items-start gap-3 px-3 py-2">
-                <input id={`audience-${contact._id}`} type="checkbox" checked={Boolean(selectedAudience[contact._id])} onChange={(event) => toggleAudienceContact(contact, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-                <label htmlFor={`audience-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}</label>
+                <input id={`audience-${contact._id}`} type="checkbox" checked={Boolean(selectedAudience[contact._id])} disabled={excludeRegistered && Boolean(contact.isRegistered)} onChange={(event) => toggleAudienceContact(contact, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-50" />
+                <label htmlFor={`audience-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{contact.isRegistered && <span className="block text-xs text-amber-800">Existing IFIP applicant or participant{excludeRegistered ? " · excluded from this campaign" : ""}</span>}</label>
               </li>)}
             </ul>
             {!audienceContacts.length && <p className="text-sm text-[#536a85]">No subscribed contacts match.</p>}
             <div className="flex items-center justify-between gap-3 text-xs text-[#536a85]">
-              <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal} subscribed contacts` : "No matching contacts"} · {Object.keys(selectedAudience).length} selected</span>
+              <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal} subscribed contacts` : "No matching contacts"} · {Object.keys(selectedAudience).length - selectedRegisteredIncluded} included{excludeRegistered && selectedRegisteredCount ? ` · ${selectedRegisteredCount} registered selection(s) excluded` : ""}</span>
               <div className="flex gap-2">
                 <button type="button" disabled={audienceLoading || audienceOffset === 0} onClick={() => void loadAudienceContacts(Math.max(0, audienceOffset - audienceLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
                 <button type="button" disabled={audienceLoading || audienceOffset + audienceContacts.length >= audienceTotal} onClick={() => void loadAudienceContacts(audienceOffset + audienceLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
               </div>
             </div>
             {Object.keys(selectedAudience).length > 0 && <details className="rounded border border-[#d8e0e8] bg-white px-3 py-2">
-              <summary className="cursor-pointer text-sm font-semibold">Review selected audience ({Object.keys(selectedAudience).length})</summary>
-              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs text-[#465a74]">{Object.values(selectedAudience).map((contact) => <li key={contact._id} className="break-all">{contact.name ? `${contact.name} · ` : ""}{contact.email}</li>)}</ul>
+              <summary className="cursor-pointer text-sm font-semibold">Review selected audience ({Object.keys(selectedAudience).length - selectedRegisteredIncluded} included)</summary>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs text-[#465a74]">{Object.values(selectedAudience).map((contact) => <li key={contact._id} className="break-all">{contact.name ? `${contact.name} · ` : ""}{contact.email}{excludeRegistered && contact.isRegistered ? " · excluded (already registered)" : ""}</li>)}</ul>
             </details>}
           </>}
         </div>}
-        {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>Broad audience:</strong> this includes every currently subscribed contact, including contacts imported from CSV. You can review the exact audience after saving and before queueing each batch.</p>}
+        {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>Broad audience:</strong> this includes every currently subscribed contact, including contacts imported from CSV{excludeRegistered ? ", except contacts with an existing IFIP application or participant account" : ""}. You can review the exact audience after saving and before queueing each batch.</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-medium">Campaign name
             <input required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
@@ -432,13 +440,13 @@ export default function MarketingCampaignsPage() {
         {loading ? <p role="status" className="text-sm text-[#536a85]">Loading campaigns…</p> : campaigns.length === 0 ? <p className="rounded-xl border border-dashed border-[#aebdd0] bg-white p-5 text-sm text-[#536a85]">No campaigns yet. Create one to snapshot the opted-in audience.</p> : campaigns.map((campaign) => (
           <article key={campaign.id} className="space-y-3 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p></div>
+              <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p><p className="mt-1 text-xs text-[#536a85]">{campaign.audienceMode === "selected" ? "Selected contacts" : "All subscribed contacts"}{campaign.excludeRegistered ? " · Existing applicants/participants excluded" : ""}</p></div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#eef4fa] px-3 py-1 text-xs font-semibold text-[#344b68]">{statusLabel[campaign.status]}</span>
                 <button type="button" disabled={campaign.status === "queued" || campaign.status === "processing"} title={campaign.status === "queued" || campaign.status === "processing" ? "Wait until sending finishes before deleting this campaign." : "Permanently delete this campaign and its recipient history."} onClick={() => setCampaignToDelete(campaign)} className={`min-h-9 rounded-lg border border-red-300 px-3 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`}>Delete campaign</button>
               </div>
             </div>
-            <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Removed from campaign: {campaign.removed} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
+            <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Skipped as registered: {campaign.registeredSkipped} · Removed from campaign: {campaign.removed} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
               <button type="button" aria-expanded={recipientCampaignId === campaign.id} onClick={() => { if (recipientCampaignId === campaign.id) { setRecipientCampaignId(""); setRecipientPage([]); } else { setRecipientSearch(""); setRecipientOffset(0); void loadRecipientPage(campaign.id, 0, ""); } }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
@@ -499,9 +507,10 @@ export default function MarketingCampaignsPage() {
                   <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-[#f8fafc]" aria-label="Select campaign recipients">
                     {audienceContacts.map((contact) => {
                       const locked = lockedAudienceIds.includes(contact._id);
+                      const excludedByCampaign = campaign.excludeRegistered && Boolean(contact.isRegistered);
                       return <li key={contact._id} className="flex items-start gap-3 px-3 py-2">
-                        <input id={`edit-audience-${campaign.id}-${contact._id}`} type="checkbox" checked={locked || editingAudienceIds.includes(contact._id)} disabled={locked || editingAudienceSaving} onChange={(event) => toggleEditingAudienceContact(contact._id, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-60" />
-                        <label htmlFor={`edit-audience-${campaign.id}-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{locked && <span className="block text-xs text-[#536a85]">Already processed in this campaign</span>}</label>
+                        <input id={`edit-audience-${campaign.id}-${contact._id}`} type="checkbox" checked={locked || (!excludedByCampaign && editingAudienceIds.includes(contact._id))} disabled={locked || excludedByCampaign || editingAudienceSaving} onChange={(event) => toggleEditingAudienceContact(contact._id, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-60" />
+                        <label htmlFor={`edit-audience-${campaign.id}-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{locked && <span className="block text-xs text-[#536a85]">Already processed in this campaign</span>}{excludedByCampaign && <span className="block text-xs text-amber-800">Excluded: existing IFIP applicant or participant</span>}</label>
                       </li>;
                     })}
                     {!audienceContacts.length && <li className="p-3 text-sm text-[#536a85]">No subscribed contacts match.</li>}
