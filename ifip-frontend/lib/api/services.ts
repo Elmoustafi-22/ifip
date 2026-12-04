@@ -930,6 +930,7 @@ export const getAdminUsers = async (params?: {
   search?: string;
   page?: number;
   limit?: number;
+  cohortId?: string;
 }): Promise<AdminUsersResponse> => {
   const { data } = await authClient.get<AdminUsersResponse>("/admin/users", { params });
   return data;
@@ -2123,6 +2124,7 @@ export interface AdminJobOpeningItem {
   title: string;
   description: string;
   department?: string;
+  remuneration?: string;
   workMode: 'Remote' | 'Hybrid' | 'On-site';
   location?: string;
   slots: number;
@@ -2232,6 +2234,7 @@ export interface ParticipantJobOpening {
   title: string;
   description: string;
   department?: string;
+  remuneration?: string;
   workMode: 'Remote' | 'Hybrid' | 'On-site';
   location?: string;
   slots: number;

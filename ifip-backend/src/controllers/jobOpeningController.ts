@@ -6,7 +6,30 @@ import { Module } from '../models/Module.js';
 import { ModuleTaskSubmission } from '../models/ModuleTaskSubmission.js';
 import { PartnerOrganization } from '../models/PartnerOrganization.js';
 import { User } from '../models/User.js';
+import { Application } from '../models/Application.js';
+import { Cohort } from '../models/Cohort.js';
 import { notificationEmitter } from '../services/notificationBroadcast.js';
+
+const JOB_ACCESS_DELAY_MS = 21 * 24 * 60 * 60 * 1000;
+
+const hasCohortJobAccess = async (userId: string) => {
+    const application = await Application.findOne({
+        userId: new Types.ObjectId(userId),
+        status: { $in: ['active', 'completed', 'placement_ready'] },
+        cohortId: { $exists: true, $ne: null },
+    }).sort({ updatedAt: -1 }).select('cohortId').lean();
+    if (!application?.cohortId) return false;
+    const cohort = await Cohort.findById(application.cohortId).select('startDate').lean();
+    const startTime = cohort?.startDate ? cohort.startDate.getTime() : NaN;
+    return Number.isFinite(startTime) && Date.now() >= startTime + JOB_ACCESS_DELAY_MS;
+};
+
+const requireCohortJobAccess = async (req: Request, res: Response) => {
+    if (req.user?.role === 'admin' || req.user?.role === 'superadmin') return true;
+    if (await hasCohortJobAccess(req.user!.id)) return true;
+    res.status(403).json({ message: 'Job openings become available 21 days after your cohort training starts.' });
+    return false;
+};
 
 /**
  * Check whether a participant has completed sufficient required module tasks to apply for job openings.
@@ -95,6 +118,7 @@ const checkTaskEligibility = async (userId: string) => {
 // List all open job openings (not past deadline)
 export const getOpenJobOpenings = async (req: Request, res: Response) => {
     try {
+        if (!await requireCohortJobAccess(req, res)) return;
         const openings = await JobOpening.find(openJobOpeningFilter())
             .sort({ openedAt: -1 })
             .lean();
@@ -143,6 +167,7 @@ export const getOpenJobOpenings = async (req: Request, res: Response) => {
 // Check if participant has completed all required tasks
 export const checkEligibility = async (req: Request, res: Response) => {
     try {
+        if (!await requireCohortJobAccess(req, res)) return;
         const result = await checkTaskEligibility(req.user!.id);
         res.json(result);
     } catch (err: any) {
@@ -154,6 +179,7 @@ export const checkEligibility = async (req: Request, res: Response) => {
 // Participant views their own submitted applications
 export const getMyJobApplications = async (req: Request, res: Response) => {
     try {
+        if (!await requireCohortJobAccess(req, res)) return;
         const applications = await JobApplication.find({ userId: req.user!.id })
             .sort({ submittedAt: -1 })
             .lean();
@@ -196,6 +222,7 @@ export const getMyJobApplications = async (req: Request, res: Response) => {
 // View details of a single open job
 export const getJobOpeningById = async (req: Request, res: Response) => {
     try {
+        if (!await requireCohortJobAccess(req, res)) return;
         const opening = await JobOpening.findOne({
             _id: req.params.id,
             status: 'open',
@@ -235,6 +262,7 @@ export const getJobOpeningById = async (req: Request, res: Response) => {
 // Submit an application to a job opening
 export const applyToJobOpening = async (req: Request, res: Response) => {
     try {
+        if (!await requireCohortJobAccess(req, res)) return;
         const userId = req.user!.id;
         const openingId = req.params.id;
 

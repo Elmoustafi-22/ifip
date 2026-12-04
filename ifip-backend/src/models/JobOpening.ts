@@ -17,6 +17,7 @@ export interface IJobOpening extends Document {
     title: string;
     description: string;
     department?: string;
+    remuneration?: string;
     workMode: JobWorkMode;
     location?: string;
     slots: number;
@@ -40,6 +41,7 @@ const jobOpeningSchema = new Schema<IJobOpening>(
         title: { type: String, required: true, trim: true },
         description: { type: String, default: '' },
         department: { type: String, trim: true },
+        remuneration: { type: String, trim: true, maxlength: 200 },
         workMode: { type: String, enum: ['Remote', 'Hybrid', 'On-site'], required: true },
         location: { type: String, trim: true },
         slots: { type: Number, default: 1, min: 1 },

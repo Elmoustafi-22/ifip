@@ -37,6 +37,7 @@ export default function PartnerOpeningsPage() {
   const [editingOpening, setEditingOpening] = useState<JobOpeningItem | null>(null);
   const [title, setTitle] = useState("");
   const [department, setDepartment] = useState("");
+  const [remuneration, setRemuneration] = useState("");
   const [workMode, setWorkMode] = useState<JobWorkMode>("Remote");
   const [location, setLocation] = useState("");
   const [slots, setSlots] = useState<number>(1);
@@ -76,6 +77,7 @@ export default function PartnerOpeningsPage() {
     setEditingOpening(null);
     setTitle("");
     setDepartment("");
+    setRemuneration("");
     setWorkMode("Remote");
     setLocation("");
     setSlots(1);
@@ -92,6 +94,7 @@ export default function PartnerOpeningsPage() {
     setEditingOpening(op);
     setTitle(op.title);
     setDepartment(op.department || "");
+    setRemuneration(op.remuneration || "");
     setWorkMode(op.workMode);
     setLocation(op.location || "");
     setSlots(op.slots || 1);
@@ -136,6 +139,7 @@ export default function PartnerOpeningsPage() {
         await updatePartnerJobOpening(editingOpening._id, {
           title: title.trim(),
           department: department.trim() || undefined,
+          remuneration: remuneration.trim() || undefined,
           workMode,
           location: location.trim() || undefined,
           slots: Number(slots) || 1,
@@ -148,6 +152,7 @@ export default function PartnerOpeningsPage() {
         await createPartnerJobOpening({
           title: title.trim(),
           department: department.trim() || undefined,
+          remuneration: remuneration.trim() || undefined,
           workMode,
           location: location.trim() || undefined,
           slots: Number(slots) || 1,
@@ -315,6 +320,10 @@ export default function PartnerOpeningsPage() {
                   <span>{op.slots} {op.slots === 1 ? "Slot" : "Slots"}</span>
                 </div>
 
+                {op.remuneration && (
+                  <p className="text-xs font-semibold text-slate-700">Salary / remuneration: {op.remuneration}</p>
+                )}
+
                 {/* Candidate Applications Counter */}
                 <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 flex items-center justify-between text-xs">
                   <span className="text-slate-600 font-medium">Candidate Applications:</span>
@@ -459,6 +468,22 @@ export default function PartnerOpeningsPage() {
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#000666]/10 focus:border-[#000666]"
                     />
                   </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="job-remuneration" className="font-bold text-slate-700 uppercase tracking-wider block">
+                    Salary / Remuneration (Optional)
+                  </label>
+                  <input
+                    id="job-remuneration"
+                    type="text"
+                    maxLength={200}
+                    placeholder="e.g. ₦150,000 per month or Negotiable"
+                    value={remuneration}
+                    onChange={(e) => setRemuneration(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#000666]/10 focus:border-[#000666]"
+                  />
+                  <p className="text-[11px] text-slate-500">Include the currency and pay period if applicable.</p>
                 </div>
 
                 {/* Work Mode & Location */}

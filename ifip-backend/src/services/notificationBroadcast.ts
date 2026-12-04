@@ -7,6 +7,7 @@ import { Applicant } from '../models/Applicants.js';
 import { Payment } from '../models/Payments.js';
 import { Module } from '../models/Module.js';
 import type { ICohort } from '../models/Cohort.js';
+import { Cohort } from '../models/Cohort.js';
 import { JobApplication } from '../models/JobApplication.js';
 import { Placement } from '../models/Placement.js';
 import { checkThresholdAndSendDigest } from './jobApplicationDigestCron.js';
@@ -1212,10 +1213,11 @@ notificationEmitter.on('jobOpening.opened', async ({ openingId, title, orgName, 
         // Include recorded hiring decisions and offers from before admin outcomes were added.
         const selectedOutcome = { 'hiringOutcome.status': { $in: ['selected', 'offer_extended', 'hire_confirmed'] } } as const;
         const legacyOffer = { partnerOutcome: 'offer_extended', 'hiringOutcome.status': { $exists: false } } as const;
-        const [activeUserIds, selectedPlacements, selectedJobApplicants] = await Promise.all([
-            Application.distinct('userId', {
+        const [activeApplications, selectedPlacements, selectedJobApplicants] = await Promise.all([
+            Application.find({
                 status: { $in: ['active', 'payment_confirmed', 'completed', 'placement_ready'] },
-            }),
+                cohortId: { $exists: true, $ne: null },
+            }).select('userId cohortId').lean(),
             Placement.distinct('userId', {
                 $or: [selectedOutcome, legacyOffer, { status: 'placed' }],
             }),
@@ -1223,6 +1225,15 @@ notificationEmitter.on('jobOpening.opened', async ({ openingId, title, orgName, 
                 $or: [selectedOutcome, legacyOffer, { status: 'offered', 'hiringOutcome.status': { $exists: false } }],
             }),
         ]);
+        const cohortIds = [...new Set(activeApplications.map(app => app.cohortId?.toString()).filter((id): id is string => !!id))];
+        const cohortsReadyForJobs = await Cohort.find({
+            _id: { $in: cohortIds },
+            startDate: { $lte: new Date(Date.now() - 21 * 24 * 60 * 60 * 1000) },
+        }).distinct('_id');
+        const readyCohortIds = new Set(cohortsReadyForJobs.map(String));
+        const activeUserIds = [...new Set(activeApplications
+            .filter(app => app.cohortId && readyCohortIds.has(app.cohortId.toString()))
+            .map(app => app.userId.toString()))];
         const selectedUserIds = new Set([...selectedPlacements, ...selectedJobApplicants].map(String));
         const validParticipants = await User.find({
             role: 'participant',

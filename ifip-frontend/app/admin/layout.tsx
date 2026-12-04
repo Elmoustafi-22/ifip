@@ -39,6 +39,7 @@ export interface AdminCohortContextType {
   selectedCohortId: string;
   setSelectedCohortId: (id: string) => void;
   cohorts: Cohort[];
+  cohortSelectionReady: boolean;
   adminRole: string;
   /** Replace a cohort in the shared list after it has been updated on the server */
   upsertCohort: (cohort: Cohort) => void;
@@ -48,6 +49,7 @@ export const AdminCohortContext = createContext<AdminCohortContextType>({
   selectedCohortId: "",
   setSelectedCohortId: () => {},
   cohorts: [],
+  cohortSelectionReady: false,
   adminRole: "admin",
   upsertCohort: () => {},
 });
@@ -57,7 +59,7 @@ const NAV_GROUPS = [
     label: "Main",
     items: [
       { href: "/admin",       label: "Overview",      icon: HiOutlineSquares2X2 },
-      { href: "/admin/users", label: "Platform Users", icon: HiOutlineUsers },
+      { href: "/admin/users", label: "Users", icon: HiOutlineUsers },
       { href: "/admin/announcements", label: "Announcements", icon: HiOutlineBell },
       { href: "/admin/marketing", label: "Email campaigns", icon: HiOutlineMegaphone },
     ],
@@ -116,6 +118,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [loading, setLoading]           = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [cohorts, setCohorts]           = useState<Cohort[]>([]);
+  const [cohortSelectionReady, setCohortSelectionReady] = useState(false);
   const [selectedCohortId, setSelectedCohortId] = useState("");
   const [adminRole, setAdminRole]       = useState("admin");
   const [collapsed, setCollapsed]       = useState(false);
@@ -162,6 +165,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           ?? newestFirst[0];
         const savedIsValid = saved === "" || saved === "unassigned" || cohortsList.some(cohort => cohort._id === saved);
         setSelectedCohortId(savedIsValid ? saved ?? "" : current?._id ?? "");
+        setCohortSelectionReady(true);
       } else {
         router.push("/dashboard?error=unauthorized");
       }
@@ -277,7 +281,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <AdminCohortContext.Provider
-      value={{ selectedCohortId, setSelectedCohortId: handleSetCohort, cohorts, adminRole, upsertCohort }}
+      value={{ selectedCohortId, setSelectedCohortId: handleSetCohort, cohorts, cohortSelectionReady, adminRole, upsertCohort }}
     >
       <div className="min-h-screen bg-[#F4F6FB] font-sans flex">
 

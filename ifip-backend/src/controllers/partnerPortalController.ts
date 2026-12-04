@@ -1054,13 +1054,17 @@ export const createJobOpening = async (req: Request, res: Response) => {
         const org = await getPartnerOrg(req, res);
         if (!org) return;
 
-        const { title, description, department, workMode, location, slots, requirements, qualifications, applicationDeadline } = req.body;
+        const { title, description, department, remuneration, workMode, location, slots, requirements, qualifications, applicationDeadline } = req.body;
         if (!title || !workMode) {
             res.status(400).json({ message: 'Title and work mode are required.' });
             return;
         }
         if (!['Remote', 'Hybrid', 'On-site'].includes(workMode)) {
             res.status(400).json({ message: 'Work mode must be Remote, Hybrid, or On-site.' });
+            return;
+        }
+        if (remuneration !== undefined && (typeof remuneration !== 'string' || remuneration.length > 200)) {
+            res.status(400).json({ message: 'Salary or remuneration must be 200 characters or fewer.' });
             return;
         }
         if (['Hybrid', 'On-site'].includes(workMode) && !location) {
@@ -1074,6 +1078,7 @@ export const createJobOpening = async (req: Request, res: Response) => {
             title: title.trim(),
             description: description || '',
             department: department?.trim(),
+            remuneration: remuneration?.trim() || undefined,
             workMode,
             location: location?.trim(),
             slots: Number(slots) || 1,
@@ -1178,11 +1183,17 @@ export const updateJobOpening = async (req: Request, res: Response) => {
             return;
         }
 
-        const { title, description, department, workMode, location, slots, requirements, qualifications, applicationDeadline } = req.body;
+        const { title, description, department, remuneration, workMode, location, slots, requirements, qualifications, applicationDeadline } = req.body;
+
+        if (remuneration !== undefined && (typeof remuneration !== 'string' || remuneration.length > 200)) {
+            res.status(400).json({ message: 'Salary or remuneration must be 200 characters or fewer.' });
+            return;
+        }
 
         if (title !== undefined) opening.title = title.trim();
         if (description !== undefined) opening.description = description;
         if (department !== undefined) opening.department = department?.trim();
+        if (remuneration !== undefined) opening.remuneration = remuneration?.trim() || undefined;
         if (workMode !== undefined) opening.workMode = workMode;
         if (location !== undefined) opening.location = location?.trim();
         if (slots !== undefined) opening.slots = Number(slots) || 1;

@@ -990,6 +990,17 @@ export default function AdminJobOpeningsPage() {
                   </div>
                 </div>
 
+                {selectedOpening.remuneration && (
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block mb-1">
+                      Salary / Remuneration
+                    </label>
+                    <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 whitespace-pre-wrap">
+                      {selectedOpening.remuneration}
+                    </p>
+                  </div>
+                )}
+
                 {/* Description */}
                 {selectedOpening.description && (
                   <div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useContext } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -20,6 +20,7 @@ import {
   HiOutlineTrash,
 } from "react-icons/hi2";
 import { getAdminUsers, AdminUser, AdminUsersResponse, getMyApplication, inviteAdmin, resendAdminInvite, setApplicationPlacementReady, deleteAdminUser } from "@/lib/api/services";
+import { AdminCohortContext } from "../layout";
 
 
 const ROLE_META: Record<string, { label: string; className: string }> = {
@@ -54,6 +55,7 @@ function formatDate(iso?: string) {
 }
 
 export default function AdminUsersPage() {
+  const { selectedCohortId, cohortSelectionReady } = useContext(AdminCohortContext);
   const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
@@ -139,7 +141,7 @@ export default function AdminUsersPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  useEffect(() => { setPage(1); }, [activeRole, debouncedSearch]);
+  useEffect(() => { setPage(1); }, [activeRole, debouncedSearch, selectedCohortId]);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -149,6 +151,7 @@ export default function AdminUsersPage() {
         search: debouncedSearch || undefined,
         page,
         limit: 50,
+        cohortId: selectedCohortId || undefined,
       });
       setData(result);
     } catch (err) {
@@ -156,11 +159,11 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeRole, debouncedSearch, page]);
+  }, [activeRole, debouncedSearch, page, selectedCohortId]);
 
   useEffect(() => {
-    if (authorized) fetchUsers();
-  }, [authorized, fetchUsers]);
+    if (authorized && cohortSelectionReady) fetchUsers();
+  }, [authorized, cohortSelectionReady, fetchUsers]);
 
   const handleResendInvite = async (e: React.MouseEvent, userId: string) => {
     e.stopPropagation();
@@ -264,7 +267,7 @@ export default function AdminUsersPage() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#000666] tracking-tight flex items-center gap-2">
               <HiOutlineUsers className="w-7 h-7 text-[#FF9800]" />
-              Platform Users
+              Users
             </h1>
           </div>
         </div>
@@ -665,7 +668,7 @@ export default function AdminUsersPage() {
 
       {data && (
         <p className="text-center text-xs text-slate-400 mt-4">
-          {data.total} total user{data.total !== 1 ? "s" : ""} registered on the platform.
+          {data.total} user{data.total !== 1 ? "s" : ""} {selectedCohortId ? "associated with the selected cohort." : "registered on the platform."}
         </p>
       )}
 

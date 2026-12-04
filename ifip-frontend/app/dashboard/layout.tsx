@@ -18,6 +18,7 @@ import {
   HiOutlineChevronDown,
   HiOutlineLockClosed,
 } from "react-icons/hi2";
+import type { IconType } from "react-icons";
 import { getAccessToken, clearAuth } from "@/lib/api/auth";
 import { getMyApplication } from "@/lib/api/services";
 import { expiredSessionLoginPath } from "@/lib/cv-request-link";
@@ -29,7 +30,15 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const navyFocus = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white";
 const accountItem = `flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-start text-sm font-medium hover:bg-[#eef4fa] ${focus}`;
 
-const navigation = [
+type DashboardNavigationItem = {
+  label: string;
+  href: string;
+  icon: IconType;
+  requiresLaunch?: boolean;
+  requiresJobAccess?: boolean;
+};
+
+const navigation: { label: string; items: DashboardNavigationItem[] }[] = [
   { label: "Learning", items: [
     { label: "Dashboard", href: "/dashboard", icon: HiOutlineSquares2X2 },
     { label: "Schedule", href: "/dashboard/schedule", icon: HiOutlineCalendar },
@@ -39,7 +48,7 @@ const navigation = [
   ] },
   { label: "Career", items: [
     { label: "Placement", href: "/dashboard/placement", icon: HiOutlineBriefcase, requiresLaunch: true },
-    { label: "Job openings", href: "/dashboard/job-openings", icon: HiOutlineBriefcase, requiresLaunch: true },
+    { label: "Job openings", href: "/dashboard/job-openings", icon: HiOutlineBriefcase, requiresJobAccess: true },
   ] },
   { label: "Account", items: [
     { label: "Settings", href: "/dashboard/settings", icon: HiOutlineCog6Tooth },
@@ -70,10 +79,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const startTime = Date.parse(userData?.cohort?.startDate ?? "");
 
   useEffect(() => {
-    if (!(startTime > currentTime)) return;
+    const jobAccessTime = startTime + 21 * 24 * 60 * 60 * 1000;
+    const nextRefreshTime = currentTime < startTime ? startTime : jobAccessTime;
+    if (!(nextRefreshTime > currentTime)) return;
 
     // Browser timers cannot wait more than this in a single interval.
-    const delay = Math.min(startTime - Date.now(), 2_147_483_647);
+    const delay = Math.min(nextRefreshTime - Date.now(), 2_147_483_647);
     const timer = window.setTimeout(() => setCurrentTime(Date.now()), delay);
     return () => window.clearTimeout(timer);
   }, [startTime, currentTime]);
@@ -153,6 +164,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const cohortStartLabel = Number.isFinite(startTime) ? cohortDateFormatter.format(startTime) : null;
   const isLaunched = isAdmin || userData.dashboardViewOverride === "unlocked"
     || (userData.dashboardViewOverride !== "coming_soon" && currentTime >= startTime);
+  const jobAccessTime = startTime + 21 * 24 * 60 * 60 * 1000;
+  const hasJobAccess = isAdmin || (userData.role === "participant" && Number.isFinite(startTime) && currentTime >= jobAccessTime);
   const workspace = userData.role === "applicant" ? "Applicant dashboard" : "Participant dashboard";
   const initials = userData.fullName?.trim().split(/\s+/).slice(0, 2).map((name) => name.charAt(0)).join("").toUpperCase() || "IF";
 
@@ -170,7 +183,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <div key={label}>
               <p className="mb-1 px-3 text-xs font-medium text-[#a9c4dc]">{label}</p>
               <ul className="space-y-1">
-                {items.map(({ label: name, href, icon: Icon, requiresLaunch }) => {
+                {items.map(({ label: name, href, icon: Icon, requiresLaunch, requiresJobAccess }) => {
+                  if (requiresJobAccess && !hasJobAccess) return null;
                   const active = isCurrent(pathname, href);
                   const itemClass = "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium";
                   return (
@@ -277,7 +291,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <nav aria-label="Mobile dashboard" className="fixed inset-x-0 bottom-0 z-50 border-t border-white/15 bg-[#101f3f] px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] text-white lg:hidden">
         <ul className="mx-auto grid max-w-lg grid-cols-5 gap-0.5">
-          {tabs.map(({ label, href, icon: Icon, requiresLaunch }) => {
+          {tabs.map(({ label, href, icon: Icon, requiresLaunch, requiresJobAccess }) => {
+            if (requiresJobAccess && !hasJobAccess) return null;
             const active = isCurrent(pathname, href);
             const displayLabel = href === "/dashboard/job-openings" ? "Openings" : label;
             const tab = "flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-center text-[11px] font-medium";

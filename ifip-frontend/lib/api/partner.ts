@@ -452,6 +452,7 @@ export interface JobOpeningItem {
   title: string;
   description: string;
   department?: string;
+  remuneration?: string;
   workMode: JobWorkMode;
   location?: string;
   slots: number;
@@ -519,6 +520,7 @@ export const createPartnerJobOpening = async (payload: {
   title: string;
   description?: string;
   department?: string;
+  remuneration?: string;
   workMode: JobWorkMode;
   location?: string;
   slots?: number;

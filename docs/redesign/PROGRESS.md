@@ -1,5 +1,12 @@
 # IFIP modernization progress
 
+## Optional job remuneration
+
+- Added an optional “Salary / Remuneration” field to the partner Job Openings create/edit form. It accepts up to 200 characters of free text so partners can state currency and pay period, or use a term such as “Negotiable.” Empty values remain omitted.
+- The existing JobOpening record stores the value; partner create/update endpoints validate it and preserve it through edits. Existing participant and admin opening responses already return the stored record, so no endpoint or authorization changes were needed for visibility. Partner cards, the admin review details and participant opening cards display the value only when supplied.
+- Verification: `node node_modules/typescript/bin/tsc --noEmit --incremental false` from `ifip-backend` exited 0. The frontend command `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` exited 1 on two errors in the concurrent cohort-navigation edits in `app/dashboard/layout.tsx` (`requiresJobAccess` is not present on every navigation item type); it reported no remuneration-related diagnostics. `git diff --check` exited 0, and final review confirmed the feature only adds an optional field to the existing model and contracts. Browser and database-backed persistence checks were not run; existing openings with no value remain supported by optional typing and conditional rendering.
+- Status: implemented locally; typechecked on the backend, with frontend verification blocked by the separate cohort-navigation typing errors.
+
 ## Email marketing consent and campaigns
 
 - Authorized by the user's 27 November 2026 “proceed with the implementation” after agreeing to keep the optional unchecked registration consent, offer existing participants an in-app accept/decline prompt, and keep marketing preferences distinct from essential mail.
@@ -76,6 +83,15 @@
 - Chromium fixture checks used the existing project frontend at localhost:3000, intercepted all API calls and blocked external requests. Registration passed an actual 15-second client timeout, code-entry recovery, cooldown, and subsequent successful verification. Admin sending passed lost enqueue-response recovery after reload, queued-to-completed polling, one submission only, and dismissal at 375 CSS px without page errors. Initial harness attempts needed a corrected field selector and notification fixture shape. Screenshots `registration-timeout.png` and `reminder-progress-mobile.png` in the chat visualization directory were visually reviewed. New executable harness: `node tests/reminder-recovery.mjs`; optional `IFIP_SKIP_REGISTRATION=1` runs the admin case alone. The attempted separate dev server exited because the existing project server owned the lock; that server was left running.
 - Coverage gaps: Docker's daemon was unavailable both inside and outside the sandbox, so real MongoDB atomicity, restart behavior, TTL cleanup, hosted deployment timing and OutboxStack delivery remain unverified. Browser checks use fixtures, not staging data. Screen-reader testing, 200% zoom, and the full registration/payment matrix remain outside this slice. Next step: run the queue/restart and real-email scenarios on an isolated staging environment with authorized recipients, then obtain rollout authorization for backend and frontend together. Backend workers must be running for queued jobs to progress.
 - Final combined `node tests/reminder-recovery.mjs` run exited 0: timeout-to-verification recovery, confirmed registration rejection, and lost-response/reload-to-completion all passed. Scoped `git diff --check` exited 0.
+
+## Cohort-based job access and user filtering
+
+- User-requested scope: deny participant job access and opening alerts until 21 days after their assigned cohort start date; hide the Job Openings navigation entry during that period. Rename Admin → Platform Users to Users and use the shared cohort selector to filter the list while keeping admin and superadmin users visible for every cohort.
+- Implementation changes are in the participant dashboard navigation, job-opening controller, opening notification listener, Admin Users page/API client, and Admin users controller. Cohort scope uses existing `Application.cohortId` and pending `Applicant.cohortId` records.
+- Verification: `node node_modules/typescript/bin/tsc --noEmit` from `ifip-backend` passed; `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` from `ifip-frontend` passed after fixing a navigation item type; `git diff --check` passed. Existing `node --import tsx tests/partner-recruitment.mjs` could not connect to its isolated MongoDB at `127.0.0.1:37117` (`ECONNREFUSED`), so its database-backed cases did not run. No browser or email-provider check was run.
+- Retried `node --import tsx tests/partner-recruitment.mjs` on 4 December 2026; it failed at the same MongoDB connection (`ECONNREFUSED 127.0.0.1:37117`) before the cases ran.
+- Coverage gaps: cohort start-time boundary and enrollment records need isolated database verification; job notification delivery needs an isolated email test setup. Existing job-opening email event fires when an opening is published, so a cohort that is not yet eligible at that moment will not receive a retroactive alert when it later passes day 21; it can receive alerts for later openings.
+- Status: implementation is complete locally; final acceptance and task completion remain pending because no automated or isolated integration checks were run.
 
 ## Optional contact email when editing a partner
 

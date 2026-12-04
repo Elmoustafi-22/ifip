@@ -49,7 +49,12 @@ const REGISTRATION_STEP_LABELS: Record<number, string> = {
 // Enriches each user with their linked Application status via a $lookup.
 export const getAdminUsers = async (req: Request, res: Response) => {
     try {
-        const { role, search, page = '1', limit = '50' } = req.query;
+        const { role, search, page = '1', limit = '50', cohortId } = req.query;
+
+        if (cohortId && cohortId !== 'unassigned' && !Types.ObjectId.isValid(cohortId as string)) {
+            res.status(400).json({ message: 'Invalid cohort ID.' });
+            return;
+        }
 
         const pageNum = Math.max(1, parseInt(page as string, 10));
         const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10)));
@@ -64,18 +69,55 @@ export const getAdminUsers = async (req: Request, res: Response) => {
             match.$or = [{ email: regex }, { fullName: regex }];
         }
 
-                const enrichPipeline: any[] = [
+        const cohortMatch = cohortId === 'unassigned'
+            ? { $or: [
+                { role: { $in: ['admin', 'superadmin'] } },
+                { $and: [
+                    { applications: { $not: { $elemMatch: { cohortId: { $exists: true, $ne: null } } } } },
+                    { 'applicantRecord.cohortId': null },
+                    { $or: [{ 'partnerOrganization.cohorts': { $size: 0 } }, { 'partnerOrganization.cohorts': null }] },
+                ] },
+            ] }
+            : cohortId ? { $or: [
+                { role: { $in: ['admin', 'superadmin'] } },
+                { 'applications.cohortId': new Types.ObjectId(cohortId as string) },
+                { 'applicantRecord.cohortId': new Types.ObjectId(cohortId as string) },
+                { 'partnerOrganization.cohorts': new Types.ObjectId(cohortId as string) },
+            ] } : undefined;
+
+        const enrichPipeline: any[] = [
             { $match: match },
             {
                 $lookup: {
                     from: 'applications',
                     localField: '_id',
                     foreignField: 'userId',
-                    as: 'application',
+                    as: 'applications',
                     pipeline: [{ $project: { _id: 1, status: 1, submittedAt: 1, cohortId: 1, country: 1, stateCity: 1, fullName: 1, phone: 1, dob: 1, gender: 1, academicInfo: 1, programInterest: 1, skills: 1, motivation: 1, cvUrl: 1, avatarUrl: 1, linkedinUrl: 1, portfolioUrl: 1, leadSource: 1, declaration: 1 } }],
                 }
             },
-            { $addFields: { application: { $arrayElemAt: ['$application', 0] } } },
+            { $addFields: { application: { $arrayElemAt: ['$applications', 0] } } },
+            {
+                $lookup: {
+                    from: 'applicants',
+                    localField: 'email',
+                    foreignField: 'email',
+                    as: 'applicantRecord',
+                    pipeline: [{ $project: { cohortId: 1 } }],
+                }
+            },
+            { $addFields: { applicantRecord: { $arrayElemAt: ['$applicantRecord', 0] } } },
+            {
+                $lookup: {
+                    from: 'partnerorganizations',
+                    localField: 'orgId',
+                    foreignField: '_id',
+                    as: 'partnerOrganizations',
+                    pipeline: [{ $project: { cohorts: 1 } }],
+                }
+            },
+            { $addFields: { partnerOrganization: { $arrayElemAt: ['$partnerOrganizations', 0] } } },
+            ...(cohortMatch ? [{ $match: cohortMatch }] : []),
             {
                 $addFields: {
                     isConfigured: {
@@ -87,14 +129,16 @@ export const getAdminUsers = async (req: Request, res: Response) => {
                     }
                 }
             },
-            { $project: { passwordHash: 0 } },
+            { $project: { passwordHash: 0, applications: 0, partnerOrganizations: 0, partnerOrganization: 0 } },
             { $sort: { createdAt: -1 } },
         ];
 
         const [countResult, users, roleCounts] = await Promise.all([
-            User.aggregate([{ $match: match }, { $count: 'total' }]),
+            User.aggregate([...enrichPipeline.slice(0, cohortId ? 8 : 1), { $count: 'total' }]),
             User.aggregate([...enrichPipeline, { $skip: skip }, { $limit: limitNum }]),
-            User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
+            User.aggregate(cohortId
+                ? [...enrichPipeline.slice(1, 8), { $group: { _id: '$role', count: { $sum: 1 } } }]
+                : [{ $group: { _id: '$role', count: { $sum: 1 } } }]),
         ]);
 
         const total = countResult[0]?.total ?? 0;

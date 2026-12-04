@@ -387,6 +387,12 @@ export default function ParticipantJobOpeningsPage() {
                     <span>{op.slots} {op.slots === 1 ? "Position" : "Positions"}</span>
                   </div>
 
+                  {op.remuneration && (
+                    <p className="text-sm font-semibold text-slate-800">
+                      Salary / remuneration: <span className="font-medium">{op.remuneration}</span>
+                    </p>
+                  )}
+
                   {/* Description preview */}
                   {op.description && (
                     <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
