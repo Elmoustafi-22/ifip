@@ -1057,7 +1057,7 @@ export default function PendingApplications() {
                       </div>
                       <div className="border-t border-[#e7e2d8] bg-[#fdfbf7] px-5 py-4 text-center">
                         <strong className="text-sm text-[#000666]">Islamic Finance Internship Program</strong>
-                        <p className="mt-1 text-[11px] text-slate-500">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                        <p className="mt-1 text-[11px] text-slate-500">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
                       </div>
                     </div>
                   </div>

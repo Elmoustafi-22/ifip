@@ -80,13 +80,14 @@ function FormSection({ id, title, description, icon: Icon, children }: {
   );
 }
 
-function Field({ id, label, optional, children }: { id: string; label: string; optional?: boolean; children: ReactNode }) {
+function Field({ id, label, optional, helperText, children }: { id: string; label: string; optional?: boolean; helperText?: string; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-1.5">
       <label htmlFor={id} className="text-sm font-semibold">
         {label}{optional && <span className="font-normal text-[#43536e]"> (optional)</span>}
       </label>
       {children}
+      {helperText && <p id={`${id}-hint`} className="text-sm leading-relaxed text-[#43536e]">{helperText}</p>}
     </div>
   );
 }
@@ -391,11 +392,11 @@ export default function PartnerApplyPage() {
                 <input id="partner-contact-person" name="contactPerson" autoComplete="name" required className={control} value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} />
               </Field>
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="partner-contact-email" label="Email address">
-                  <input id="partner-contact-email" name="contactEmail" autoComplete="email" type="email" required className={control} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
+                <Field id="partner-contact-email" label="Email address" helperText="Please double-check and confirm that your email address is correct before submitting.">
+                  <input id="partner-contact-email" name="contactEmail" autoComplete="email" type="email" aria-describedby="partner-contact-email-hint" required className={control} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
                 </Field>
-                <Field id="partner-contact-phone" label="Phone number">
-                  <input id="partner-contact-phone" name="contactPhone" autoComplete="tel" type="tel" required className={control} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
+                <Field id="partner-contact-phone" label="Phone number" helperText="Please verify your phone number for accuracy before submitting.">
+                  <input id="partner-contact-phone" name="contactPhone" autoComplete="tel" type="tel" aria-describedby="partner-contact-phone-hint" required className={control} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
                 </Field>
               </div>
             </FormSection>

@@ -281,14 +281,15 @@ function SetPasswordInner() {
               {/* Program/Partner Terms & Declaration */}
               <div className="bg-slate-50/80 border border-outline-variant/30 rounded-xl p-4 flex flex-col gap-3">
                 <p className="text-xs font-bold uppercase text-primary tracking-wide">
-                  {isPartner ? "Partner Terms & Code of Conduct" : "Program Terms & Declaration"}
+                  {isPartner ? "Partner Declarations" : "Program Terms & Declaration"}
                 </p>
                 <ul className="list-disc pl-4 text-xs text-on-surface-variant flex flex-col gap-1.5 font-medium leading-relaxed">
                   {isPartner ? (
                     <>
-                      <li>I confirm that our organization details are accurate and complete.</li>
-                      <li>I agree to adhere to the IFIP Ethical Guidelines and Code of Conduct when hosting interns.</li>
-                      <li>I understand that match requests and placement confirmations are subject to approval.</li>
+                      <li>I confirm that the information and documents submitted in our partnership application are accurate and complete.</li>
+                      <li>I confirm that I am authorised to create and manage this partner account on behalf of the organisation.</li>
+                      <li>I understand that internship requests, candidate matching and placement confirmations are subject to IFIP’s review and approval.</li>
+                      <li>I agree that our organisation will comply with IFIP’s partnership requirements and applicable internship policies throughout its participation in the programme.</li>
                     </>
                   ) : (
                     <>
@@ -306,7 +307,7 @@ function SetPasswordInner() {
                     className="w-4 h-4 text-primary rounded mt-0.5 border-outline-variant/50 focus:ring-primary/20"
                   />
                   <span className="text-xs text-primary font-bold leading-snug">
-                    I acknowledge, declare, and confirm all statements above.
+                    {isPartner ? "I have read and agree to the declarations above." : "I acknowledge, declare, and confirm all statements above."}
                   </span>
                 </label>
               </div>

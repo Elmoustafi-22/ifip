@@ -233,7 +233,7 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</h3>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 16px 0;">
-                    © 2026 Islamic Finance Academy. All rights reserved.
+                    © 2026 Islamic Finance Internship Program. All rights reserved.
                 </p>
                 <div style="font-size: 11px; font-weight: bold; margin-bottom: 20px;">
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Terms of Service</a> &bull;
@@ -461,7 +461,7 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</h3>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 16px 0;">
-                    © 2026 Islamic Finance Academy. All rights reserved.
+                    © 2026 Islamic Finance Internship Program. All rights reserved.
                 </p>
                 <div style="font-size: 11px; font-weight: bold; margin-bottom: 20px;">
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Terms of Service</a> &bull;
@@ -524,22 +524,20 @@ export const sendPartnerApplicationReceived = async (to: string, companyName: st
                     Dear <strong>${contactPerson}</strong>,
                 </p>
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
-                    Thank you for submitting a partnership application for <strong>${companyName}</strong>. We have received your inquiry and our team will review it shortly.
+                    Thank you for submitting a partnership application for <strong>${companyName}</strong>. We have received your application, and our team will review the details provided.
                 </p>
                 
                 ${openingsHtml}
 
                 <div style="background-color: #F0F4FF; border-left: 4px solid #000666; border-radius: 4px; padding: 16px 20px; margin: 0 0 24px 0;">
                     <p style="font-size: 14px; color: #000666; margin: 0; font-weight: 600;">What happens next?</p>
-                    <p style="font-size: 14px; color: #454652; margin: 8px 0 0 0; line-height: 1.6;">Our admissions team will review your application and reach out to you with a decision. This typically takes 3–5 business days.</p>
+                    <p style="font-size: 14px; color: #454652; margin: 8px 0 0 0; line-height: 1.6;">Our team will review your application and reach out to you with a decision. This typically takes 3–5 business days.</p>
                 </div>
-                <p style="font-size: 14px; color: #767683; line-height: 1.6; margin: 0;">
-                    If you have any questions in the meantime, feel free to reply to this email.
-                </p>
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0 0 8px 0;">For enquiries, reach out to us at <a href="mailto:ifip.program@gmail.com" style="color: #000666;">ifip.program@gmail.com</a>.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -573,7 +571,7 @@ export const sendPartnerApplicationApproved = async (to: string, companyName: st
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -602,16 +600,14 @@ export const sendPartnerApplicationDeclined = async (to: string, companyName: st
                     <p style="font-size: 14px; color: #c2410c; margin: 0; font-weight: 600;">Reason provided by our team:</p>
                     <p style="font-size: 14px; color: #454652; margin: 8px 0 0 0; line-height: 1.6;">${reason}</p>
                 </div>` : ''}
-                <p style="font-size: 14px; color: #454652; line-height: 1.6; margin: 0 0 16px 0;">
-                    We encourage you to apply again in the future as our program grows. If you have questions, please reply to this email.
-                </p>
                 <p style="font-size: 14px; color: #767683; line-height: 1.6; margin: 0;">
-                    We appreciate your interest and wish you all the best.
+                    We appreciate your time and effort, and we wish your organization continued success.
                 </p>
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0 0 8px 0;">For enquiries, reach out to us at <a href="mailto:ifip.program@gmail.com" style="color: #000666;">ifip.program@gmail.com</a>.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -644,7 +640,7 @@ export const sendWaitlistEmail = async (to: string, cohortName: string) => {
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -736,7 +732,7 @@ export const sendCohortWelcomeEmail = async (to: string, fullName: string, cohor
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -775,7 +771,7 @@ export const sendAssessmentGradedEmail = async (to: string, fullName: string, as
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -817,7 +813,7 @@ export const sendPlacementMatchedEmail = async (to: string, fullName: string, pa
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -849,7 +845,7 @@ export const sendPasswordChangedAlert = async (to: string, email: string) => {
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -881,7 +877,7 @@ export const sendAdminEnrollmentDigest = async (to: string, newStudentCount: num
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -908,7 +904,7 @@ export const sendCustomBroadcastEmail = async (to: string, title: string, messag
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -970,7 +966,7 @@ export const sendAdminInvitationEmail = async (to: string, name: string, role: s
             
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1051,7 +1047,7 @@ export const sendAdminPartnerApplicationReceived = async (to: string, companyNam
             </div>
             <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1146,7 +1142,7 @@ export const sendPendingReminderEmail = async (
             </div>
             <div style="background-color: #FDFBF7; padding: 24px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 15px; font-weight: bold; color: #000666; margin: 0 0 6px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1547,7 +1543,7 @@ export const sendAccountActivatedWelcomeEmail = async (to: string, fullName: str
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
@@ -1684,7 +1680,7 @@ export const sendNewModuleNotificationEmail = async (params: {
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
@@ -1764,7 +1760,7 @@ export const sendNewAssessmentNotificationEmail = async (params: {
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
@@ -1844,7 +1840,7 @@ export const sendNewResourceNotificationEmail = async (params: {
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
@@ -1997,7 +1993,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
@@ -2080,7 +2076,7 @@ export const sendModuleTaskReminderEmail = async (params: {
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
                 <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Academy. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
