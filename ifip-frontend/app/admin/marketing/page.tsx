@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
+import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]";
@@ -20,6 +20,8 @@ export default function MarketingCampaignsPage() {
   const [message, setMessage] = useState("");
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const [campaignAttachments, setCampaignAttachments] = useState<MarketingCampaignAttachment[]>([]);
+  const [editingCampaignId, setEditingCampaignId] = useState("");
+  const [editingOriginalAttachmentIds, setEditingOriginalAttachmentIds] = useState<string[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [attachmentPreviewId, setAttachmentPreviewId] = useState("");
   const [batchSize, setBatchSize] = useState("");
@@ -119,6 +121,17 @@ export default function MarketingCampaignsPage() {
 
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setError(""); setNotice("");
+    if (editingCampaignId) {
+      setSaving(true);
+      try {
+        const updated = await updateMarketingCampaignContent(editingCampaignId, { name, subject, message, attachments: campaignAttachments, batchSize: Number(batchSize) });
+        setCampaigns((items) => items.map((item) => item.id === updated.id ? updated : item));
+        setEditingCampaignId(""); setEditingOriginalAttachmentIds([]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize("");
+        setNotice("Campaign updated. Changes apply to future batches.");
+      } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update the campaign."); }
+      finally { setSaving(false); }
+      return;
+    }
     if (!audienceMode) { setError("Choose a campaign audience before saving."); return; }
     const subscriberIds = Object.keys(selectedAudience);
     if (audienceMode === "selected" && !subscriberIds.length && !manualContacts.length) { setError("Select or manually add at least one consented contact for this campaign."); return; }
@@ -127,7 +140,7 @@ export default function MarketingCampaignsPage() {
     try {
       const result = await createMarketingCampaign({ name, subject, message, attachments: campaignAttachments, batchSize: Number(batchSize), audienceMode, excludeRegistered, ...(audienceMode === "selected" ? { subscriberIds, ...(manualContacts.length ? { manualContacts, manualConsentConfirmed, ...(manualConsentDate ? { manualConsentDate } : {}) } : {}) } : {}) });
       const { campaign } = result;
-      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch(""); setManualContacts([]); setManualContactEmail(""); setManualContactName(""); setManualConsentDate(""); setManualConsentConfirmed(false);
+      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch(""); setManualContacts([]); setManualContactEmail(""); setManualContactName(""); setManualConsentDate(""); setManualConsentConfirmed(false);
       setNotice(`Campaign saved with ${campaign.total} recipients${result.manualContactsAdded ? `, including ${result.manualContactsAdded} manually entered contact${result.manualContactsAdded === 1 ? "" : "s"}` : ""}${result.excludedRegistered ? `; ${result.excludedRegistered} paid full learners excluded` : ""}.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
     finally { setSaving(false); }
@@ -155,11 +168,28 @@ export default function MarketingCampaignsPage() {
   const removeCampaignAttachment = async (attachment: MarketingCampaignAttachment) => {
     setError("");
     try {
-      await deleteMarketingCampaignAttachment(attachment);
+      if (!editingCampaignId || !editingOriginalAttachmentIds.includes(attachment.publicId)) await deleteMarketingCampaignAttachment(attachment);
       setCampaignAttachments((current) => current.filter((item) => item.publicId !== attachment.publicId));
+      setMessage((current) => current.split(`{{flyer:${attachment.publicId}}}`).join(""));
       if (attachmentPreviewId === attachment.publicId) setAttachmentPreviewId("");
       setNotice(`${attachment.filename} removed.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to remove the attachment."); }
+  };
+
+  const editCampaign = (campaign: MarketingCampaign) => {
+    if (editingCampaignId) return;
+    void Promise.all(campaignAttachments.map((attachment) => deleteMarketingCampaignAttachment(attachment).catch(() => undefined)));
+    setEditingCampaignId(campaign.id); setEditingOriginalAttachmentIds(campaign.attachments.map((attachment) => attachment.publicId));
+    setName(campaign.name); setSubject(campaign.subject); setMessage(campaign.message); setBatchSize(String(campaign.batchSize)); setCampaignAttachments(campaign.attachments); setAttachmentPreviewId("");
+    setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setManualContacts([]); setManualConsentConfirmed(false);
+    setError(""); setNotice("");
+    document.getElementById("campaign-composer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const cancelCampaignEdit = async () => {
+    const newlyUploaded = campaignAttachments.filter((attachment) => !editingOriginalAttachmentIds.includes(attachment.publicId));
+    await Promise.all(newlyUploaded.map((attachment) => deleteMarketingCampaignAttachment(attachment).catch(() => undefined)));
+    setEditingCampaignId(""); setEditingOriginalAttachmentIds([]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setManualContacts([]); setManualConsentConfirmed(false); setError("");
   };
 
   const insertFlyer = (attachment: MarketingCampaignAttachment, position: "top" | "cursor") => {
@@ -435,8 +465,9 @@ export default function MarketingCampaignsPage() {
         </details>
       </section>
 
-      <form onSubmit={create} className="space-y-6 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
-        <h2 className="text-lg font-semibold text-[#101f3f]">Create campaign</h2>
+      <form id="campaign-composer" onSubmit={create} className="space-y-6 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
+        <h2 className="text-lg font-semibold text-[#101f3f]">{editingCampaignId ? "Edit campaign" : "Create campaign"}</h2>
+        {editingCampaignId && <p className="text-sm leading-relaxed text-[#536a85]">Updates affect future batches only. Recipients and already sent emails stay unchanged.</p>}
         <section aria-labelledby="campaign-details-heading" className="space-y-3">
           <h3 id="campaign-details-heading" className="text-sm font-semibold text-[#101f3f]">Campaign details</h3>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -452,7 +483,7 @@ export default function MarketingCampaignsPage() {
             {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
           </label>
         </section>
-        <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
+        {!editingCampaignId && <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
           <div>
             <h3 id="campaign-audience-heading" className="text-sm font-semibold text-[#101f3f]">Recipients</h3>
             <p className="mt-1 text-xs text-[#536a85]">Choose who receives this campaign.</p>
@@ -531,7 +562,7 @@ export default function MarketingCampaignsPage() {
           </>}
         </div>}
         {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>All subscribed contacts</strong>{excludeRegistered ? ", except paid full learners" : ""}. You can review recipients before sending.</p>}
-        </section>
+        </section>}
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3 sm:p-4">
           <div>
             <h3 id="campaign-attachments-heading" className="text-sm font-semibold text-[#101f3f]">Attachments</h3>
@@ -566,7 +597,10 @@ export default function MarketingCampaignsPage() {
           <input required type="number" min={1} max={1000} value={batchSize} onChange={(event) => setBatchSize(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
           <span className="block text-xs font-normal text-[#536a85]">1–1,000 recipients per send.</span>
         </label>
-        <button type="submit" disabled={saving || uploadingAttachment} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{saving ? "Saving…" : "Save campaign"}</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={saving || uploadingAttachment} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{saving ? "Saving…" : editingCampaignId ? "Save changes" : "Save campaign"}</button>
+          {editingCampaignId && <button type="button" disabled={saving || uploadingAttachment} onClick={() => void cancelCampaignEdit()} className={`min-h-11 rounded-lg border border-[#879bb3] px-5 text-sm font-semibold text-[#101f3f] disabled:opacity-60 ${focus}`}>Cancel</button>}
+        </div>
       </form>
 
       <section aria-labelledby="campaign-list-heading" className="space-y-3">
@@ -595,6 +629,7 @@ export default function MarketingCampaignsPage() {
               <button type="button" aria-expanded={recipientCampaignId === campaign.id} onClick={() => { if (recipientCampaignId === campaign.id) { setRecipientCampaignId(""); setRecipientPage([]); } else { setRecipientSearch(""); setRecipientOffset(0); void loadRecipientPage(campaign.id, 0, ""); } }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
                 {recipientCampaignId === campaign.id ? "Hide exact recipients" : `View exact recipients (${campaign.total})`}
               </button>
+              {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" disabled={Boolean(editingCampaignId)} onClick={() => editCampaign(campaign)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] disabled:opacity-50 ${focus}`}>Edit campaign</button>}
               {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" onClick={() => { if (editingAudienceCampaignId === campaign.id) setEditingAudienceCampaignId(""); else void openCampaignAudienceEditor(campaign); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{editingAudienceCampaignId === campaign.id ? "Close recipient selection" : "Select recipients"}</button>}
               </div>
               {recipientCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
@@ -675,7 +710,7 @@ export default function MarketingCampaignsPage() {
             <details className="rounded-lg border border-[#d8e0e8] px-3 py-2"><summary className="cursor-pointer text-sm font-semibold">Review email content</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[#465a74]">{campaign.message}</p></details>
             <div className="space-y-2">
               <button type="button" aria-expanded={previewCampaignId === campaign.id} onClick={() => void toggleCampaignPreview(campaign)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
-                {previewCampaignId === campaign.id ? "Hide branded preview" : "Preview branded email"}
+                {previewCampaignId === campaign.id ? "Hide preview" : "Preview email"}
               </button>
               {previewCampaignId === campaign.id && (previewLoading ? <p role="status" className="text-sm text-[#536a85]">Loading email preview…</p> : previewHtml ? <iframe title={`Branded email preview: ${campaign.name}`} sandbox="" srcDoc={previewHtml} className="h-[680px] w-full rounded-lg border border-[#cbd8e8] bg-[#f7f5ef]" /> : null)}
               <p className="text-xs text-[#536a85]">Preview only. The unsubscribe link is inactive.</p>

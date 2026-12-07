@@ -629,3 +629,9 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 
 - Added **Place at top** and **Place at cursor** actions for uploaded flyer images. The email renderer places the matching image marker inline in message paragraphs, while flyers without a placement stay after the message. Preview and test sends use the same renderer.
 - From `ifip-backend`, `node --import tsx --test tests/marketingCampaignAttachments.test.ts` passed (11 tests) and `node node_modules/typescript/bin/tsc --noEmit --incremental false` passed. From `ifip-frontend`, scoped ESLint for `app/admin/marketing/page.tsx` and build TypeScript passed. `git diff --check` passed.
+
+### Campaign content editing
+
+- Added an authenticated content update route guarded to Draft and Ready campaigns, with an updated-at check to reject concurrent edits or a send starting during the save. Edits update campaign name, subject, message, attachments/flyer placement, and batch size; the audience snapshot stays intact. Removed saved attachments are cleaned up only after a successful update.
+- Admins can open a saved Draft or Ready campaign in the composer. The UI keeps recipient controls separate and clarifies that saved changes affect future batches only.
+- `node --import tsx --test tests/marketingCampaignAttachments.test.ts` passed all 11 tests. Backend and frontend build TypeScript checks, scoped frontend ESLint, and `git diff --check` passed. The browser fixture passed the campaign create/edit/save/preview/test-send flow with intercepted APIs. Live database and email provider checks remain open.

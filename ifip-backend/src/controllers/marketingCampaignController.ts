@@ -171,6 +171,39 @@ export async function createMarketingCampaign(req: Request, res: Response) {
     res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered, manualContactsAdded: manualContacts.length });
 }
 
+export async function updateMarketingCampaignContent(req: Request, res: Response) {
+    const campaignId = String(req.params.id);
+    if (!Types.ObjectId.isValid(campaignId)) { res.status(400).json({ message: 'Invalid campaign ID.' }); return; }
+    const { name, subject, message, attachments: rawAttachments, batchSize } = req.body ?? {};
+    let attachments;
+    try { attachments = validateMarketingCampaignAttachments(rawAttachments, env.CLOUDINARY_CLOUD_NAME); }
+    catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'One or more attachments are invalid.' }); return; }
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
+        typeof subject !== 'string' || !subject.trim() || subject.length > 250 ||
+        typeof message !== 'string' || !message.trim() || message.length > 30000 ||
+        !Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000) {
+        res.status(400).json({ message: 'Enter a campaign name, subject, message, and batch size.' }); return;
+    }
+    const previous = await MarketingCampaign.findOne({ _id: campaignId, status: { $in: ['draft', 'ready'] } }).select('attachments updatedAt').lean();
+    if (!previous) {
+        const exists = await MarketingCampaign.exists({ _id: campaignId });
+        res.status(exists ? 409 : 404).json({ message: exists ? 'Only Draft or Ready campaigns can be edited.' : 'Campaign not found.' }); return;
+    }
+    const campaign = await MarketingCampaign.findOneAndUpdate(
+        { _id: campaignId, status: { $in: ['draft', 'ready'] }, updatedAt: previous.updatedAt },
+        { $set: { name: name.trim(), subject: subject.trim(), message: message.trim(), attachments, batchSize } },
+        { returnDocument: 'after' },
+    );
+    if (!campaign) { res.status(409).json({ message: 'This campaign changed or sending started while you were editing. Refresh and try again.' }); return; }
+    void logAction(req, 'MARKETING_CAMPAIGN_CONTENT_UPDATED', `Updated campaign content for ${campaign._id}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    for (const attachment of previous.attachments ?? []) {
+        if (!attachments.some((item) => item.publicId === attachment.publicId) && !await MarketingCampaign.exists({ 'attachments.publicId': attachment.publicId })) {
+            await cloudinary.uploader.destroy(attachment.publicId, { resource_type: attachment.resourceType }).catch(() => undefined);
+        }
+    }
+    res.json({ campaign: campaignSummary(campaign) });
+}
+
 export async function queueMarketingCampaignBatch(req: Request, res: Response) {
     const campaign = await MarketingCampaign.findOneAndUpdate(
         { _id: req.params.id, status: { $in: ['draft', 'ready'] } },

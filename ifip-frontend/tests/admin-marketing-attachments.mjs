@@ -7,6 +7,7 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 await context.addInitScript(() => localStorage.setItem('accessToken', 'fixture-admin-token'));
 const uploaded = [];
 let createdCampaign;
+let updatedCampaignPayload;
 let testSendPayload;
 
 try {
@@ -50,6 +51,11 @@ try {
       createdCampaign = { id: 'fixture-campaign', name: payload.name, subject: payload.subject, message: payload.message, attachments: payload.attachments, batchSize: 10, audienceMode: payload.audienceMode, excludeRegistered: true, status: 'draft', total: 2, accepted: 0, failed: 0, skipped: 0, remaining: 2, unknown: 0, removed: 0, registeredSkipped: 0, sending: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       return json({ campaign: createdCampaign, excludedRegistered: 0 }, 201);
     }
+    if (path === '/admin/marketing-campaigns/fixture-campaign' && request.method() === 'PUT') {
+      updatedCampaignPayload = JSON.parse(request.postData() ?? '{}');
+      createdCampaign = { ...createdCampaign, ...updatedCampaignPayload, updatedAt: new Date().toISOString() };
+      return json({ campaign: createdCampaign });
+    }
     if (path === '/admin/marketing-campaigns/fixture-campaign/preview') {
       return json({ html: '<html><body><img src="https://res.cloudinary.com/fixture/image/upload/v1/ifipp/marketing-campaigns/flyer.png" alt="flyer.png"><a href="https://res.cloudinary.com/fixture/image/upload/v1/ifipp/marketing-campaigns/guide.pdf">guide.pdf</a></body></html>' });
     }
@@ -88,7 +94,7 @@ try {
   await page.getByLabel('Campaign name').fill('Attachment fixture');
   await page.getByLabel('Email subject').fill('Your programme flyer');
   await page.getByLabel('Message').fill('Please review the attached programme materials.');
-  await page.getByLabel('Recipients per batch').fill('10');
+  await page.getByLabel('Batch size').fill('10');
   await page.locator('input[type="file"]').nth(1).setInputFiles([
     { name: 'flyer.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
     { name: 'guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture') },
@@ -112,9 +118,18 @@ try {
 
   await page.getByRole('button', { name: 'Save campaign' }).click();
   await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
-  await page.getByRole('button', { name: 'Preview branded email' }).click();
+  await page.getByRole('button', { name: 'Edit campaign' }).click();
+  await page.getByRole('heading', { name: 'Edit campaign' }).waitFor();
+  await page.getByLabel('Email subject').fill('Updated programme flyer');
+  await page.getByLabel('Message').fill('Updated copy for the next batch.');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('status').filter({ hasText: 'Campaign updated. Changes apply to future batches.' }).waitFor();
+  assert.equal(updatedCampaignPayload.subject, 'Updated programme flyer');
+  assert.equal(updatedCampaignPayload.message, 'Updated copy for the next batch.');
+  assert.deepEqual(updatedCampaignPayload.attachments.map(item => item.filename), ['flyer.png', 'guide.pdf', 'agenda.docx']);
+  await page.getByRole('button', { name: 'Preview email' }).click();
   await page.locator('iframe[title="Branded email preview: Attachment fixture"]').waitFor();
-  await page.getByRole('button', { name: 'Enter test recipient' }).click();
+  await page.getByRole('button', { name: 'Enter test address' }).click();
   await page.getByLabel('Email address').fill('personal@example.com');
   await page.getByLabel('Name for greeting (optional)').fill('Fixture Person');
   await page.getByRole('button', { name: 'Send test' }).click();
@@ -122,7 +137,7 @@ try {
   assert.deepEqual(testSendPayload, { email: 'personal@example.com', name: 'Fixture Person' });
   assert.equal(createdCampaign.attachments.length, 3);
   assert.deepEqual(unexpectedPageErrors, []);
-  console.log('Campaign browser flow passed: upload, flyer/PDF/DOCX preview, manual consented contact, campaign save, branded preview, and one-off test recipient.');
+  console.log('Campaign browser flow passed: upload, flyer/PDF/DOCX preview, manual consented contact, campaign save/edit, branded preview, and one-off test recipient.');
 } finally {
   await context.close();
   await browser.close();

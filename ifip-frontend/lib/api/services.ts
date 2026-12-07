@@ -32,6 +32,8 @@ export const listMarketingCampaigns = async (): Promise<MarketingCampaign[]> =>
   (await authClient.get<{ campaigns: MarketingCampaign[] }>("/admin/marketing-campaigns")).data.campaigns;
 export const createMarketingCampaign = async (payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number; audienceMode: "selected" | "all_subscribed"; subscriberIds?: string[]; manualContacts?: { email: string; name?: string }[]; manualConsentConfirmed?: boolean; manualConsentDate?: string; excludeRegistered: boolean }): Promise<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }> =>
   (await authClient.post<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }>("/admin/marketing-campaigns", payload)).data;
+export const updateMarketingCampaignContent = async (id: string, payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number }): Promise<MarketingCampaign> =>
+  (await authClient.put<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}`, payload)).data.campaign;
 export const uploadMarketingCampaignAttachment = async (file: File): Promise<MarketingCampaignAttachment> => {
   const formData = new FormData();
   formData.append("file", file);
