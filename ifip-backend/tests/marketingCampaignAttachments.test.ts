@@ -52,6 +52,19 @@ test('renders flyer images and document links in the campaign email preview', ()
     assert.match(html, /href="https:\/\/res\.cloudinary\.com\/example\/raw\/upload[^\"]*agenda\.docx"[^>]*>agenda\.docx/);
 });
 
+test('places flyer images at their message markers and leaves unplaced flyers at the end', () => {
+    const placed = { publicId: 'ifipp/marketing-campaigns/placed', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/placed.png', filename: 'placed.png', contentType: 'image/png', resourceType: 'image' as const, size: 10 };
+    const unplaced = { ...placed, publicId: 'ifipp/marketing-campaigns/unplaced', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/unplaced.png', filename: 'unplaced.png' };
+    const html = renderMarketingCampaignEmail('Update', `Before\n\n{{flyer:${placed.publicId}}}\n\nAfter <script>`, '', '', [placed, unplaced]);
+    const beforeIndex = html.indexOf('Before');
+    const placedIndex = html.indexOf(`src="${placed.url}"`);
+    const afterIndex = html.indexOf('After &lt;script&gt;');
+    const unplacedIndex = html.indexOf(`src="${unplaced.url}"`);
+    assert.ok(beforeIndex < placedIndex && placedIndex < afterIndex);
+    assert.ok(afterIndex < unplacedIndex);
+    assert.equal(html.match(new RegExp(placed.url, 'g'))?.length, 1);
+});
+
 test('marks manual campaign test copies and keeps them out of the opted-in footer flow', () => {
     const html = renderMarketingCampaignEmail('Programme update', 'Please review this.', 'Sam', '', [], 'sam@example.com');
     assert.match(html, /CAMPAIGN TEST/);

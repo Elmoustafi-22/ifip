@@ -624,3 +624,8 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 
 - Reordered the composer into campaign details, recipients, attachments, and batch size. Collapsed contact import and contact management behind visible disclosure controls, tightened helper copy, and presented campaign delivery metrics in a compact grid. Preserved the paid full learner exclusion wording and existing send review flow.
 - From `ifip-frontend`, `node node_modules/eslint/bin/eslint.js app/admin/marketing/page.tsx` and `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` passed. `git diff --check` passed. No test suites were run.
+
+### Campaign flyer placement
+
+- Added **Place at top** and **Place at cursor** actions for uploaded flyer images. The email renderer places the matching image marker inline in message paragraphs, while flyers without a placement stay after the message. Preview and test sends use the same renderer.
+- From `ifip-backend`, `node --import tsx --test tests/marketingCampaignAttachments.test.ts` passed (11 tests) and `node node_modules/typescript/bin/tsc --noEmit --incremental false` passed. From `ifip-frontend`, scoped ESLint for `app/admin/marketing/page.tsx` and build TypeScript passed. `git diff --check` passed.

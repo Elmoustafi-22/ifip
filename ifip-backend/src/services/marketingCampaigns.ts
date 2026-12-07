@@ -16,9 +16,27 @@ export function renderMarketingCampaignEmail(subject: string, message: string, f
     const greeting = firstName
         ? `<p style="margin:0 0 18px;line-height:1.7;color:#34445d">Hello ${escapeHtml(firstName)},</p>`
         : '<p style="margin:0 0 18px;line-height:1.7;color:#34445d">Hello,</p>';
-    const messageHtml = escapeHtml(message).split(/\r?\n\s*\r?\n/).map((paragraph) => `<p style="margin:0 0 18px;line-height:1.7;color:#34445d">${paragraph.replace(/\r?\n/g, '<br>')}</p>`).join('');
+    const imageAttachments = attachments.filter((attachment) => attachment.contentType.startsWith('image/'));
+    const placedFlyerIds = new Set<string>();
+    const renderMessagePart = (text: string) => {
+        const flyerPattern = /\{\{flyer:([^{}]+)\}\}/g;
+        let html = '';
+        let cursor = 0;
+        for (const match of text.matchAll(flyerPattern)) {
+            const index = match.index ?? 0;
+            html += escapeHtml(text.slice(cursor, index)).replace(/\r?\n/g, '<br>');
+            const attachment = imageAttachments.find((item) => item.publicId === match[1]);
+            if (attachment) {
+                placedFlyerIds.add(attachment.publicId);
+                html += `<img src="${escapeHtml(attachment.url)}" alt="${escapeHtml(attachment.filename)}" style="display:block;width:100%;max-width:540px;height:auto;margin:24px auto;border:0;border-radius:8px">`;
+            } else html += escapeHtml(match[0]);
+            cursor = index + match[0].length;
+        }
+        return html + escapeHtml(text.slice(cursor)).replace(/\r?\n/g, '<br>');
+    };
+    const messageHtml = message.split(/\r?\n\s*\r?\n/).map((paragraph) => `<p style="margin:0 0 18px;line-height:1.7;color:#34445d">${renderMessagePart(paragraph)}</p>`).join('');
     const safeApplyUrl = escapeHtml(`${env.CLIENT_URL}/apply`);
-    const flyers = attachments.filter((attachment) => attachment.contentType.startsWith('image/')).map((attachment) => `<p style="margin:24px 0"><img src="${escapeHtml(attachment.url)}" alt="${escapeHtml(attachment.filename)}" style="display:block;width:100%;max-width:540px;height:auto;border:0;border-radius:8px"></p>`).join('');
+    const flyers = imageAttachments.filter((attachment) => !placedFlyerIds.has(attachment.publicId)).map((attachment) => `<p style="margin:24px 0"><img src="${escapeHtml(attachment.url)}" alt="${escapeHtml(attachment.filename)}" style="display:block;width:100%;max-width:540px;height:auto;border:0;border-radius:8px"></p>`).join('');
     const downloadable = attachments.filter((attachment) => !attachment.contentType.startsWith('image/')).map((attachment) => `<li style="margin:6px 0"><a href="${escapeHtml(attachment.url)}" style="color:#34445d;text-decoration:underline">${escapeHtml(attachment.filename)}</a></li>`).join('');
     const attachmentLinks = downloadable ? `<div style="margin:24px 0;padding:14px 16px;background:#f8f7f2;border-radius:8px"><p style="margin:0 0 8px;font-weight:bold;color:#101f3f">Campaign documents</p><ul style="margin:0;padding-left:20px">${downloadable}</ul></div>` : '';
     const testBanner = testRecipient ? `<div style="padding:12px 18px;background:#fff7dc;color:#664d03;font-size:12px;font-weight:bold">CAMPAIGN TEST · Sent to ${escapeHtml(testRecipient)}</div>` : '';

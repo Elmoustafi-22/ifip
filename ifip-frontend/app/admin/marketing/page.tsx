@@ -18,6 +18,7 @@ export default function MarketingCampaignsPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const [campaignAttachments, setCampaignAttachments] = useState<MarketingCampaignAttachment[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [attachmentPreviewId, setAttachmentPreviewId] = useState("");
@@ -159,6 +160,22 @@ export default function MarketingCampaignsPage() {
       if (attachmentPreviewId === attachment.publicId) setAttachmentPreviewId("");
       setNotice(`${attachment.filename} removed.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to remove the attachment."); }
+  };
+
+  const insertFlyer = (attachment: MarketingCampaignAttachment, position: "top" | "cursor") => {
+    const textarea = messageInputRef.current;
+    if (!textarea) return;
+    const start = position === "top" ? 0 : textarea.selectionStart;
+    const end = position === "top" ? 0 : textarea.selectionEnd;
+    const marker = `{{flyer:${attachment.publicId}}}`;
+    const insertion = position === "top" ? `${marker}\n\n` : `${start > 0 && message[start - 1] !== "\n" ? "\n\n" : ""}${marker}\n\n`;
+    const next = `${message.slice(0, start)}${insertion}${message.slice(end)}`;
+    setMessage(next);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const cursor = start + insertion.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
   };
   const sendNextBatch = async (campaign: MarketingCampaign) => {
     setBusyId(campaign.id); setError(""); setNotice("");
@@ -431,7 +448,8 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <textarea required rows={6} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
+            <textarea ref={messageInputRef} required rows={6} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
+            {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
           </label>
         </section>
         <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
@@ -526,7 +544,11 @@ export default function MarketingCampaignsPage() {
           {campaignAttachments.length > 0 && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign attachments">
             {campaignAttachments.map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 break-all text-[#34445d]">{attachment.filename} <span className="text-xs text-[#536a85]">({(attachment.size / (1024 * 1024)).toFixed(2)} MB)</span></span>
-              <span className="flex shrink-0 gap-2">
+              <span className="flex flex-wrap gap-2">
+                {attachment.contentType.startsWith("image/") && <>
+                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFlyer(attachment, "top")} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>Place at top</button>
+                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFlyer(attachment, "cursor")} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>Place at cursor</button>
+                </>}
                 <button type="button" aria-label={`${attachmentPreviewId === attachment.publicId ? "Hide preview" : "Preview file"}: ${attachment.filename}`} aria-expanded={attachmentPreviewId === attachment.publicId} onClick={() => setAttachmentPreviewId((current) => current === attachment.publicId ? "" : attachment.publicId)} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>{attachmentPreviewId === attachment.publicId ? "Hide preview" : "Preview file"}</button>
                 <button type="button" aria-label={`Remove ${attachment.filename}`} disabled={uploadingAttachment || saving} onClick={() => void removeCampaignAttachment(attachment)} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] disabled:opacity-50 ${focus}`}>Remove</button>
               </span>
