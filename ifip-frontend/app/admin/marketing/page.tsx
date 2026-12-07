@@ -502,7 +502,7 @@ export default function MarketingCampaignsPage() {
         </label>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8e0e8] bg-white p-3 text-sm leading-relaxed text-[#34445d]">
           <input type="checkbox" checked={excludeRegistered} onChange={(event) => setExcludeRegistered(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-          <span><strong>Exclude paid full learners.</strong> Applicants still in progress stay eligible.</span>
+          <span><strong>Exclude learners.</strong> Applicants still in progress stay eligible.</span>
         </label>
         {audienceMode === "selected" && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
           <div>
