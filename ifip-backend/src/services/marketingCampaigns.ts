@@ -3,7 +3,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { LOGO_HEADER_URL, sendMarketingEmail } from './emailService.js';
 import { createMarketingUnsubscribeToken } from '../utils/marketingUnsubscribeToken.js';
 import { env } from '../config/env.js';
-import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
+import { getPaidFullLearnerEmails } from '../utils/marketingAudience.js';
 import type { Attachment } from '@getoutbox/sdk';
 import type { MarketingCampaignAttachment } from '../utils/marketingCampaignAttachments.js';
 import { downloadMarketingCampaignEmailAttachments } from '../utils/marketingCampaignAttachments.js';
@@ -49,8 +49,8 @@ async function sendOne(campaign: any, recipient: any, emailAttachments: Attachme
         return;
     }
     if (campaign.excludeRegistered) {
-        const registeredEmails = await getRegisteredMarketingEmails([subscriber.email]);
-        if (registeredEmails.has(subscriber.email.trim().toLowerCase())) {
+        const paidFullLearnerEmails = await getPaidFullLearnerEmails([subscriber.email]);
+        if (paidFullLearnerEmails.has(subscriber.email.trim().toLowerCase())) {
             await MarketingCampaign.updateOne(
                 { _id: campaign._id, 'recipients.subscriberId': recipient.subscriberId },
                 { $set: { 'recipients.$.status': 'registered', 'recipients.$.updatedAt': new Date() } },

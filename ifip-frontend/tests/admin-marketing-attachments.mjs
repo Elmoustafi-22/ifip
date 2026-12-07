@@ -23,7 +23,10 @@ try {
     if (path === '/applications/me') return json({ role: 'admin', fullName: 'Fixture Admin' });
     if (path === '/admin/cohorts') return json([]);
     if (path === '/notifications') return json([]);
-    if (path === '/admin/marketing-subscribers') return json({ contacts: [], total: 0, offset: 0, limit: 50 });
+    if (path === '/admin/marketing-subscribers') return json({ contacts: [
+      { _id: '000000000000000000000001', email: 'applicant@example.com', name: 'Application Stage', status: 'subscribed', isFullLearner: false },
+      { _id: '000000000000000000000002', email: 'paid@example.com', name: 'Full Learner', status: 'subscribed', isFullLearner: true },
+    ], total: 2, offset: 0, limit: 50 });
     if (path === '/admin/marketing-campaigns' && request.method() === 'GET') return json({ campaigns: createdCampaign ? [createdCampaign] : [] });
     if (path === '/admin/marketing-campaign-attachments' && request.method() === 'POST') {
       const body = request.postDataBuffer()?.toString('latin1') ?? '';
@@ -40,10 +43,11 @@ try {
       const payload = JSON.parse(request.postData() ?? '{}');
       assert.equal(payload.attachments.length, 3);
       assert.deepEqual(payload.attachments.map(item => item.filename), ['flyer.png', 'guide.pdf', 'agenda.docx']);
+      assert.deepEqual(payload.subscriberIds, ['000000000000000000000001']);
       assert.deepEqual(payload.manualContacts, [{ email: 'personal@example.com', name: 'Fixture Person' }]);
       assert.equal(payload.manualConsentConfirmed, true);
       assert.equal(payload.manualConsentDate, '2026-12-05');
-      createdCampaign = { id: 'fixture-campaign', name: payload.name, subject: payload.subject, message: payload.message, attachments: payload.attachments, batchSize: 10, audienceMode: payload.audienceMode, excludeRegistered: false, status: 'draft', total: 1, accepted: 0, failed: 0, skipped: 0, remaining: 1, unknown: 0, removed: 0, registeredSkipped: 0, sending: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      createdCampaign = { id: 'fixture-campaign', name: payload.name, subject: payload.subject, message: payload.message, attachments: payload.attachments, batchSize: 10, audienceMode: payload.audienceMode, excludeRegistered: true, status: 'draft', total: 2, accepted: 0, failed: 0, skipped: 0, remaining: 2, unknown: 0, removed: 0, registeredSkipped: 0, sending: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       return json({ campaign: createdCampaign, excludedRegistered: 0 }, 201);
     }
     if (path === '/admin/marketing-campaigns/fixture-campaign/preview') {
@@ -71,6 +75,11 @@ try {
     throw error;
   });
   await page.locator('form').filter({ hasText: 'Create campaign' }).locator('select').first().selectOption('selected');
+  await page.getByLabel(/Exclude paid full learners/).check();
+  await page.getByRole('checkbox', { name: /applicant@example.com/ }).waitFor();
+  assert.equal(await page.getByRole('checkbox', { name: /applicant@example.com/ }).isEnabled(), true);
+  assert.equal(await page.getByRole('checkbox', { name: /paid@example.com/ }).isEnabled(), false);
+  await page.getByRole('checkbox', { name: /applicant@example.com/ }).check();
   await page.getByLabel('Email address').first().fill('personal@example.com');
   await page.getByLabel('Name (optional)').fill('Fixture Person');
   await page.getByRole('button', { name: 'Add contact', exact: true }).click();

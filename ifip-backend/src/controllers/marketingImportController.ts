@@ -4,7 +4,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { MarketingCampaign } from '../models/MarketingCampaign.js';
 import { parseMarketingContactsCsv } from '../utils/marketingContactsCsv.js';
 import { logAction } from '../utils/auditLogger.js';
-import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
+import { getPaidFullLearnerEmails } from '../utils/marketingAudience.js';
 
 export async function previewMarketingContacts(req: Request, res: Response) {
     if (!req.file?.buffer?.length) { res.status(400).json({ message: 'Choose a CSV file to preview.' }); return; }
@@ -48,8 +48,8 @@ export async function listMarketingContacts(req: Request, res: Response) {
         MarketingSubscriber.countDocuments(query),
     ]);
     if (req.query.includeRegistrationStatus !== 'true') { res.json({ contacts, total, offset, limit }); return; }
-    const registeredEmails = await getRegisteredMarketingEmails(contacts.map((contact) => contact.email));
-    res.json({ contacts: contacts.map((contact) => ({ ...contact, isRegistered: registeredEmails.has(contact.email.trim().toLowerCase()) })), total, offset, limit });
+    const paidFullLearnerEmails = await getPaidFullLearnerEmails(contacts.map((contact) => contact.email));
+    res.json({ contacts: contacts.map((contact) => ({ ...contact, isFullLearner: paidFullLearnerEmails.has(contact.email.trim().toLowerCase()) })), total, offset, limit });
 }
 
 export async function removeMarketingContact(req: Request, res: Response) {

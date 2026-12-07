@@ -10,7 +10,7 @@ const statusLabel: Record<MarketingCampaign["status"], string> = {
   draft: "Draft", queued: "Queued", processing: "Sending batch", ready: "Ready for next batch", interrupted: "Interrupted; review before continuing", completed: "Complete",
 };
 const recipientStatusLabel: Record<MarketingCampaignRecipient["status"], string> = {
-  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign", registered: "Skipped: already registered",
+  pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign", registered: "Skipped: paid full learner",
 };
 
 export default function MarketingCampaignsPage() {
@@ -72,7 +72,6 @@ export default function MarketingCampaignsPage() {
   const [batchRecipients, setBatchRecipients] = useState<MarketingCampaignRecipient[]>([]);
   const [batchRecipientsLoading, setBatchRecipientsLoading] = useState(false);
   const [batchRecipientsError, setBatchRecipientsError] = useState("");
-  const [contactsOpen, setContactsOpen] = useState(false);
   const [contacts, setContacts] = useState<MarketingContact[]>([]);
   const [contactsTotal, setContactsTotal] = useState(0);
   const [contactsOffset, setContactsOffset] = useState(0);
@@ -128,7 +127,7 @@ export default function MarketingCampaignsPage() {
       const result = await createMarketingCampaign({ name, subject, message, attachments: campaignAttachments, batchSize: Number(batchSize), audienceMode, excludeRegistered, ...(audienceMode === "selected" ? { subscriberIds, ...(manualContacts.length ? { manualContacts, manualConsentConfirmed, ...(manualConsentDate ? { manualConsentDate } : {}) } : {}) } : {}) });
       const { campaign } = result;
       setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch(""); setManualContacts([]); setManualContactEmail(""); setManualContactName(""); setManualConsentDate(""); setManualConsentConfirmed(false);
-      setNotice(`Campaign saved with ${campaign.total} recipients${result.manualContactsAdded ? `, including ${result.manualContactsAdded} manually entered contact${result.manualContactsAdded === 1 ? "" : "s"}` : ""}${result.excludedRegistered ? `; ${result.excludedRegistered} existing applicants/participants excluded` : ""}.`);
+      setNotice(`Campaign saved with ${campaign.total} recipients${result.manualContactsAdded ? `, including ${result.manualContactsAdded} manually entered contact${result.manualContactsAdded === 1 ? "" : "s"}` : ""}${result.excludedRegistered ? `; ${result.excludedRegistered} paid full learners excluded` : ""}.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
     finally { setSaving(false); }
   };
@@ -277,8 +276,8 @@ export default function MarketingCampaignsPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to delete the campaign."); }
     finally { setDeletingCampaign(false); }
   };
-  const selectedRegisteredCount = Object.values(selectedAudience).filter((contact) => contact.isRegistered).length;
-  const selectedRegisteredIncluded = excludeRegistered ? selectedRegisteredCount : 0;
+  const selectedFullLearnerCount = Object.values(selectedAudience).filter((contact) => contact.isFullLearner).length;
+  const selectedFullLearnerExcluded = excludeRegistered ? selectedFullLearnerCount : 0;
   const confirmRemoveContact = async () => {
     if (!contactToRemove) return;
     setRemovingContact(true); setError(""); setNotice("");
@@ -328,24 +327,27 @@ export default function MarketingCampaignsPage() {
       <header>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#536a85]">Communications</p>
         <h1 className="mt-1 text-2xl font-bold text-[#101f3f]">Email campaigns</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#465a74]">Create a campaign for people who opted in to IFIP programme emails. Each campaign keeps a fixed audience snapshot; suppressed recipients are skipped when each batch sends.</p>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#465a74]">Create campaigns for opted-in contacts. Review each batch before sending.</p>
       </header>
 
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{notice}</p>}
 
-      <section aria-labelledby="contact-import-heading" className="space-y-4 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
-        <div>
-          <h2 id="contact-import-heading" className="text-lg font-semibold text-[#101f3f]">Import consented contacts</h2>
-          <p className="mt-1 text-sm leading-relaxed text-[#465a74]">Upload the legacy NextIF/IFIP contacts who have already agreed to receive related programme emails. Original consent dates are left unrecorded in this import; import time, source, and your confirmation are recorded separately. This adds contacts to the shared opted-in list; it does not create a campaign limited to this CSV.</p>
-          <a href="/marketing-contacts-sample.csv" download className={`mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-[#101f3f] underline underline-offset-2 ${focus}`}>Download sample CSV</a>
-        </div>
-        <label className="block space-y-1 text-sm font-medium">CSV file
-          <input type="file" accept=".csv,text/csv" disabled={importing || previewingCsv} onChange={(event) => void selectCsv(event.target.files?.[0])} className={`block min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 py-2 text-sm font-normal file:me-3 file:rounded-md file:border-0 file:bg-[#eef4fa] file:px-3 file:py-1 ${focus}`} />
-          <span className="block text-xs font-normal text-[#536a85]">Required column: email. Optional column: name. Duplicate emails are deduplicated; extra columns are ignored. Up to 10,000 contacts and 5 MB.</span>
-        </label>
+      <details className="rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]">
+          Import opted-in contacts <span className="text-xs font-normal text-[#536a85]">· CSV, shared list</span>
+        </summary>
+        <div className="mt-4 space-y-4 border-t border-[#e4e9ef] pt-4">
+          <div>
+            <p className="text-sm leading-relaxed text-[#465a74]">Import legacy contacts who opted in. Consent dates stay blank; the source and your confirmation are recorded.</p>
+            <a href="/marketing-contacts-sample.csv" download className={`mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-[#101f3f] underline underline-offset-2 ${focus}`}>Download sample CSV</a>
+          </div>
+          <label className="block space-y-1 text-sm font-medium">CSV file
+            <input type="file" accept=".csv,text/csv" disabled={importing || previewingCsv} onChange={(event) => void selectCsv(event.target.files?.[0])} className={`block min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 py-2 text-sm font-normal file:me-3 file:rounded-md file:border-0 file:bg-[#eef4fa] file:px-3 file:py-1 ${focus}`} />
+            <span className="block text-xs font-normal text-[#536a85]">Email required; name optional. Up to 10,000 rows and 5 MB. Duplicate emails are merged.</span>
+          </label>
         {csvError && <p role="alert" className="text-sm text-red-700">{csvError}</p>}
-        {previewingCsv && <p role="status" className="text-sm text-[#536a85]">Checking contacts against current preferences…</p>}
+        {previewingCsv && <p role="status" className="text-sm text-[#536a85]">Checking contact preferences…</p>}
         {csvPreview && <div className="space-y-2 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3 text-sm">
           <p><strong>{csvFile?.name}</strong>: {csvPreview.contacts.length} valid unique contacts · {csvPreview.invalidRows.length} invalid rows · {csvPreview.duplicates} duplicate rows.</p>
           {databasePreview && <p className="font-medium text-[#34445d]">Will add as legacy-consented: {databasePreview.importable} · Already subscribed: {databasePreview.alreadySubscribed} · Existing declines/unsubscribes to preserve: {databasePreview.suppressed}.</p>}
@@ -353,27 +355,27 @@ export default function MarketingCampaignsPage() {
           {databasePreview?.invalidRows.length ? <p className="text-xs text-amber-800">Invalid rows: {databasePreview.invalidRows.map((issue) => `${issue.row} (${issue.reason})`).join("; ")}</p> : null}
           {csvPreview.contacts.length > 0 && <ul aria-label="Contact preview" className="space-y-1 text-xs text-[#465a74]">{csvPreview.contacts.slice(0, 4).map((contact) => <li key={`${contact.row}-${contact.email}`}>{contact.name ? `${contact.name} · ` : ""}{contact.email}</li>)}</ul>}
         </div>}
-        <label className="block space-y-1 text-sm font-medium">Consent source or evidence
+        <label className="block space-y-1 text-sm font-medium">Consent source
           <input required maxLength={500} value={csvEvidence} onChange={(event) => setCsvEvidence(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
-          <span className="block text-xs font-normal text-[#536a85]">Describe the legacy record or signup source. The upload does not invent or import a consent date.</span>
+          <span className="block text-xs font-normal text-[#536a85]">Where did these contacts opt in?</span>
         </label>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8e0e8] p-3 text-sm leading-relaxed text-[#34445d]">
           <input type="checkbox" checked={csvAttested} onChange={(event) => setCsvAttested(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-          <span>I confirm every valid contact in this file agreed to receive email marketing from NextIF and related programmes, including IFIP. I understand this import records my confirmation and its source; it does not create an original consent date.</span>
+          <span>I confirm every valid contact opted in to NextIF/IFIP marketing emails. The original consent date is not recorded.</span>
         </label>
         <button type="button" disabled={importing || previewingCsv || !csvFile || !databasePreview?.importable || !csvAttested || !csvEvidence.trim()} onClick={() => void importCsv()} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{importing ? "Importing…" : `Import ${databasePreview?.importable ?? 0} contacts as consented`}</button>
-        {importResult && <p role="status" className="text-sm text-[#34445d]">Added {importResult.imported} · Already subscribed {importResult.alreadySubscribed} · Preserved declines/unsubscribes {importResult.suppressed} · Invalid {importResult.invalid} · Duplicates {importResult.duplicates}. Eligible for campaigns: {importResult.eligible}.</p>}
-      </section>
-
-      <section aria-labelledby="manage-contacts-heading" className="space-y-4 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="manage-contacts-heading" className="text-lg font-semibold text-[#101f3f]">Manage marketing contacts</h2>
-            <p className="mt-1 text-sm text-[#536a85]">Remove a contact from the active audience. Removed contacts are suppressed and won’t be re-added by a later CSV import.</p>
-          </div>
-          <button type="button" aria-expanded={contactsOpen} onClick={() => { const next = !contactsOpen; setContactsOpen(next); if (next && !contacts.length) void loadContacts(0); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{contactsOpen ? "Hide contacts" : "Manage contacts"}</button>
+        {importResult && <p role="status" className="text-sm text-[#34445d]">Added {importResult.imported} · Already subscribed {importResult.alreadySubscribed} · Suppressed {importResult.suppressed} · Invalid {importResult.invalid} · Duplicates {importResult.duplicates}.</p>}
         </div>
-        {contactsOpen && <div className="space-y-3">
+      </details>
+
+      <section aria-labelledby="manage-contacts-heading" className="space-y-4 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-5">
+        <div>
+          <h2 id="manage-contacts-heading" className="text-lg font-semibold text-[#101f3f]">Contact list</h2>
+          <p className="mt-1 text-sm text-[#536a85]">Search contacts or block future campaign emails.</p>
+        </div>
+        <details onToggle={(event) => { if (event.currentTarget.open && !contacts.length && !contactsLoading) void loadContacts(0); }}>
+          <summary className={`inline-flex min-h-10 cursor-pointer items-center rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>View contacts</summary>
+          <div className="mt-4 space-y-3">
           <form onSubmit={(event) => { event.preventDefault(); void loadContacts(0, contactSearch); }} className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="marketing-contact-search">Search contacts</label>
             <input id="marketing-contact-search" type="search" value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search name or email" className={`min-h-10 min-w-0 flex-1 rounded-lg border border-[#aebdd0] px-3 text-sm ${focus}`} />
@@ -412,11 +414,31 @@ export default function MarketingCampaignsPage() {
               <button type="button" disabled={contactsLoading || contactsOffset + contacts.length >= contactsTotal} onClick={() => void loadContacts(contactsOffset + contactsLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
             </div>
           </div>
-        </div>}
+          </div>
+        </details>
       </section>
 
-      <form onSubmit={create} className="space-y-4 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
+      <form onSubmit={create} className="space-y-6 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-[#101f3f]">Create campaign</h2>
+        <section aria-labelledby="campaign-details-heading" className="space-y-3">
+          <h3 id="campaign-details-heading" className="text-sm font-semibold text-[#101f3f]">Campaign details</h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="space-y-1 text-sm font-medium">Campaign name
+              <input required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
+            </label>
+            <label className="space-y-1 text-sm font-medium">Email subject
+              <input required maxLength={250} value={subject} onChange={(event) => setSubject(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
+            </label>
+          </div>
+          <label className="block space-y-1 text-sm font-medium">Message
+            <textarea required rows={6} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
+          </label>
+        </section>
+        <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
+          <div>
+            <h3 id="campaign-audience-heading" className="text-sm font-semibold text-[#101f3f]">Recipients</h3>
+            <p className="mt-1 text-xs text-[#536a85]">Choose who receives this campaign.</p>
+          </div>
         <label className="block space-y-1 text-sm font-medium">Campaign audience
           <select required value={audienceMode} onChange={(event) => {
             const next = event.target.value as "" | "selected" | "all_subscribed";
@@ -431,12 +453,12 @@ export default function MarketingCampaignsPage() {
         </label>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8e0e8] bg-white p-3 text-sm leading-relaxed text-[#34445d]">
           <input type="checkbox" checked={excludeRegistered} onChange={(event) => setExcludeRegistered(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-          <span><strong>Exclude existing applicants and participants.</strong> Contacts with a saved IFIP application or participant account will be removed from this campaign audience when it is saved.</span>
+          <span><strong>Exclude paid full learners.</strong> Applicants still in progress stay eligible.</span>
         </label>
         {audienceMode === "selected" && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
           <div>
-            <p className="text-sm font-semibold text-[#101f3f]">Select subscribed contacts</p>
-            <p className="mt-1 text-xs text-[#536a85]">Only checked contacts will be included. CSV-imported contacts can be found here by name or email. When the exclusion option is checked, registered contacts are omitted at save time.</p>
+            <p className="text-sm font-semibold text-[#101f3f]">Select contacts</p>
+            <p className="mt-1 text-xs text-[#536a85]">Only checked contacts are included. Search by name or email.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="campaign-audience-search">Search subscribed contacts</label>
@@ -459,24 +481,24 @@ export default function MarketingCampaignsPage() {
           {audienceLoading ? <p role="status" className="text-sm text-[#536a85]">Loading subscribed contacts…</p> : <>
             <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-white" aria-label="Select campaign recipients">
               {audienceContacts.map((contact) => <li key={contact._id} className="flex items-start gap-3 px-3 py-2">
-                <input id={`audience-${contact._id}`} type="checkbox" checked={Boolean(selectedAudience[contact._id])} disabled={excludeRegistered && Boolean(contact.isRegistered)} onChange={(event) => toggleAudienceContact(contact, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-50" />
-                <label htmlFor={`audience-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{contact.isRegistered && <span className="block text-xs text-amber-800">Existing IFIP applicant or participant{excludeRegistered ? " · excluded from this campaign" : ""}</span>}</label>
+                <input id={`audience-${contact._id}`} type="checkbox" checked={Boolean(selectedAudience[contact._id])} disabled={excludeRegistered && Boolean(contact.isFullLearner)} onChange={(event) => toggleAudienceContact(contact, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-50" />
+                <label htmlFor={`audience-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{contact.isFullLearner && <span className="block text-xs text-amber-800">Paid IFIP full learner{excludeRegistered ? " · excluded from this campaign" : ""}</span>}</label>
               </li>)}
             </ul>
             {!audienceContacts.length && <p className="text-sm text-[#536a85]">No subscribed contacts match.</p>}
             <div className="flex items-center justify-between gap-3 text-xs text-[#536a85]">
-              <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal} subscribed contacts` : "No matching contacts"} · {Object.keys(selectedAudience).length - selectedRegisteredIncluded} included{excludeRegistered && selectedRegisteredCount ? ` · ${selectedRegisteredCount} registered selection(s) excluded` : ""}</span>
+              <span>{audienceTotal ? `${audienceOffset + 1}–${Math.min(audienceOffset + audienceContacts.length, audienceTotal)} of ${audienceTotal} subscribed contacts` : "No matching contacts"} · {Object.keys(selectedAudience).length - selectedFullLearnerExcluded} included{excludeRegistered && selectedFullLearnerCount ? ` · ${selectedFullLearnerCount} paid full learner selection(s) excluded` : ""}</span>
               <div className="flex gap-2">
                 <button type="button" disabled={audienceLoading || audienceOffset === 0} onClick={() => void loadAudienceContacts(Math.max(0, audienceOffset - audienceLimit))} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Previous</button>
                 <button type="button" disabled={audienceLoading || audienceOffset + audienceContacts.length >= audienceTotal} onClick={() => void loadAudienceContacts(audienceOffset + audienceLimit)} className={`min-h-9 rounded border border-[#aebdd0] px-3 disabled:opacity-50 ${focus}`}>Next</button>
               </div>
             </div>
             {Object.keys(selectedAudience).length > 0 && <details className="rounded border border-[#d8e0e8] bg-white px-3 py-2">
-              <summary className="cursor-pointer text-sm font-semibold">Review selected audience ({Object.keys(selectedAudience).length - selectedRegisteredIncluded} included)</summary>
-              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs text-[#465a74]">{Object.values(selectedAudience).map((contact) => <li key={contact._id} className="break-all">{contact.name ? `${contact.name} · ` : ""}{contact.email}{excludeRegistered && contact.isRegistered ? " · excluded (already registered)" : ""}</li>)}</ul>
+              <summary className="cursor-pointer text-sm font-semibold">Review selected audience ({Object.keys(selectedAudience).length - selectedFullLearnerExcluded} included)</summary>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto text-xs text-[#465a74]">{Object.values(selectedAudience).map((contact) => <li key={contact._id} className="break-all">{contact.name ? `${contact.name} · ` : ""}{contact.email}{excludeRegistered && contact.isFullLearner ? " · excluded (paid full learner)" : ""}</li>)}</ul>
             </details>}
           <section className="space-y-3 rounded-lg border border-[#cbd8e8] bg-white p-3" aria-labelledby="manual-consented-contacts-heading">
-            <div><h3 id="manual-consented-contacts-heading" className="text-sm font-semibold text-[#101f3f]">Add a contact manually</h3><p className="mt-1 text-xs leading-relaxed text-[#536a85]">Use this for a person who has already opted in but is not listed above. They will be saved to the opted-in contact list and included in this campaign. Previously declined or unsubscribed contacts remain suppressed.</p></div>
+            <div><h3 id="manual-consented-contacts-heading" className="text-sm font-semibold text-[#101f3f]">Add a contact</h3><p className="mt-1 text-xs leading-relaxed text-[#536a85]">For someone who opted in but isn’t listed. Declined or unsubscribed contacts stay suppressed.</p></div>
             <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <label className="space-y-1 text-xs font-medium text-[#465a74]">Email address<input type="email" maxLength={254} autoComplete="email" value={manualContactEmail} onChange={(event) => setManualContactEmail(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm font-normal ${focus}`} /></label>
               <label className="space-y-1 text-xs font-medium text-[#465a74]">Name (optional)<input type="text" maxLength={200} autoComplete="name" value={manualContactName} onChange={(event) => setManualContactName(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm font-normal ${focus}`} /></label>
@@ -485,29 +507,19 @@ export default function MarketingCampaignsPage() {
             {manualContacts.length > 0 && <>
               <ul className="divide-y divide-[#e1e7ee] rounded border border-[#e1e7ee] bg-[#f8fafc]" aria-label="Manually added campaign contacts">{manualContacts.map((contact) => <li key={contact.email} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"><span className="break-all">{contact.name ? `${contact.name} · ` : ""}{contact.email}</span><button type="button" aria-label={`Remove ${contact.email}`} onClick={() => setManualContacts((current) => current.filter((item) => item.email !== contact.email))} className={`min-h-9 rounded border border-[#aebdd0] px-3 text-xs font-semibold ${focus}`}>Remove</button></li>)}</ul>
               <label className="block max-w-xs space-y-1 text-xs font-medium text-[#465a74]">Consent date (optional)<input type="date" max={new Date().toISOString().slice(0, 10)} value={manualConsentDate} onChange={(event) => setManualConsentDate(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm font-normal ${focus}`} /></label>
-              <label className="flex cursor-pointer items-start gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950"><input type="checkbox" checked={manualConsentConfirmed} onChange={(event) => setManualConsentConfirmed(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" /><span><strong>Consent confirmed.</strong> I confirm each manually added person has already agreed to receive IFIP marketing emails.</span></label>
+              <label className="flex cursor-pointer items-start gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950"><input type="checkbox" checked={manualConsentConfirmed} onChange={(event) => setManualConsentConfirmed(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" /><span><strong>Consent confirmed.</strong> Each contact opted in to IFIP marketing emails.</span></label>
             </>}
           </section>
           </>}
         </div>}
-        {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>Broad audience:</strong> this includes every currently subscribed contact, including contacts imported from CSV{excludeRegistered ? ", except contacts with an existing IFIP application or participant account" : ""}. You can review the exact audience after saving and before queueing each batch.</p>}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm font-medium">Campaign name
-            <input required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
-          </label>
-          <label className="space-y-1 text-sm font-medium">Email subject
-            <input required maxLength={250} value={subject} onChange={(event) => setSubject(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
-          </label>
-        </div>
-        <label className="block space-y-1 text-sm font-medium">Message
-          <textarea required rows={7} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
-        </label>
+        {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>All subscribed contacts</strong>{excludeRegistered ? ", except paid full learners" : ""}. You can review recipients before sending.</p>}
+        </section>
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3 sm:p-4">
           <div>
-            <h3 id="campaign-attachments-heading" className="text-sm font-semibold text-[#101f3f]">Flyer and document attachments</h3>
-            <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Flyer images appear inside the email and are attached. PDF and DOCX files are attached. Up to 10 files and 7 MB total; each file can be up to 8 MB. DOCX preview uses Microsoft Office online.</p>
+            <h3 id="campaign-attachments-heading" className="text-sm font-semibold text-[#101f3f]">Attachments</h3>
+            <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Add flyer images, PDFs, or DOCX. Images appear in the email; all files are attached. Up to 10 files, 7 MB total.</p>
           </div>
-          <label className="block space-y-1 text-sm font-medium">Add flyer images, PDFs, or DOCX files
+          <label className="block space-y-1 text-sm font-medium">Choose files
             <input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className={`block min-h-11 w-full rounded-lg border border-[#aebdd0] bg-white px-3 py-2 text-sm font-normal file:me-3 file:rounded-md file:border-0 file:bg-[#eef4fa] file:px-3 file:py-1 ${focus}`} />
           </label>
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Uploading campaign attachment…" : ""}</p>
@@ -528,25 +540,34 @@ export default function MarketingCampaignsPage() {
             <a href={attachment.url} target="_blank" rel="noreferrer" className={`inline-flex min-h-9 items-center text-sm font-semibold text-[#101f3f] underline underline-offset-2 ${focus}`}>Open original file</a>
           </div>)}
         </section>
-        <label className="block max-w-xs space-y-1 text-sm font-medium">Recipients per batch
+        <label className="block max-w-xs space-y-1 text-sm font-medium">Batch size
           <input required type="number" min={1} max={1000} value={batchSize} onChange={(event) => setBatchSize(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
-          <span className="block text-xs font-normal text-[#536a85]">Enter a batch size from 1 to 1,000. Create the campaign first, review its audience count, then queue each batch when ready.</span>
+          <span className="block text-xs font-normal text-[#536a85]">1–1,000 recipients per send.</span>
         </label>
-        <button type="submit" disabled={saving || !audienceMode || (audienceMode === "selected" && !Object.keys(selectedAudience).length && !manualContacts.length)} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{saving ? "Saving…" : "Save campaign"}</button>
+        <button type="submit" disabled={saving || uploadingAttachment} className={`min-h-11 rounded-lg bg-[#101f3f] px-5 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{saving ? "Saving…" : "Save campaign"}</button>
       </form>
 
       <section aria-labelledby="campaign-list-heading" className="space-y-3">
         <h2 id="campaign-list-heading" className="text-lg font-semibold text-[#101f3f]">Campaign history</h2>
-        {loading ? <p role="status" className="text-sm text-[#536a85]">Loading campaigns…</p> : campaigns.length === 0 ? <p className="rounded-xl border border-dashed border-[#aebdd0] bg-white p-5 text-sm text-[#536a85]">No campaigns yet. Create one to snapshot the opted-in audience.</p> : campaigns.map((campaign) => (
+        {loading ? <p role="status" className="text-sm text-[#536a85]">Loading campaigns…</p> : campaigns.length === 0 ? <p className="rounded-xl border border-dashed border-[#aebdd0] bg-white p-5 text-sm text-[#536a85]">No campaigns yet. Create one above.</p> : campaigns.map((campaign) => (
           <article key={campaign.id} className="space-y-3 rounded-xl border border-[#cbd8e8] bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p><p className="mt-1 text-xs text-[#536a85]">{campaign.audienceMode === "selected" ? "Selected contacts" : "All subscribed contacts"}{campaign.excludeRegistered ? " · Existing applicants/participants excluded" : ""}</p></div>
+              <div><h3 className="font-semibold text-[#101f3f]">{campaign.name}</h3><p className="mt-1 text-sm text-[#465a74]">{campaign.subject}</p><p className="mt-1 text-xs text-[#536a85]">{campaign.audienceMode === "selected" ? "Selected contacts" : "All subscribed contacts"}{campaign.excludeRegistered ? " · Paid full learners excluded" : ""}</p></div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#eef4fa] px-3 py-1 text-xs font-semibold text-[#344b68]">{statusLabel[campaign.status]}</span>
                 <button type="button" disabled={campaign.status === "queued" || campaign.status === "processing"} title={campaign.status === "queued" || campaign.status === "processing" ? "Wait until sending finishes before deleting this campaign." : "Permanently delete this campaign and its recipient history."} onClick={() => setCampaignToDelete(campaign)} className={`min-h-9 rounded-lg border border-red-300 px-3 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`}>Delete campaign</button>
               </div>
             </div>
-            <p className="text-sm text-[#465a74]">Accepted by provider: <strong>{campaign.accepted}/{campaign.total}</strong> · Sending: {campaign.sending} · Failed: {campaign.failed} · Skipped after opt-out: {campaign.skipped} · Skipped as registered: {campaign.registeredSkipped} · Removed from campaign: {campaign.removed} · Remaining: {campaign.remaining}{campaign.unknown ? ` · Outcome unknown: ${campaign.unknown}` : ""}</p>
+            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-[#f8fafc] p-3 text-xs text-[#536a85] sm:grid-cols-4">
+              <div><dt>Accepted</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.accepted}/{campaign.total}</dd></div>
+              <div><dt>Sending</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.sending}</dd></div>
+              <div><dt>Failed</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.failed}</dd></div>
+              <div><dt>Opt-outs skipped</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.skipped}</dd></div>
+              <div><dt>Paid learners skipped</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.registeredSkipped}</dd></div>
+              <div><dt>Removed</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.removed}</dd></div>
+              <div><dt>Remaining</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.remaining}</dd></div>
+              {campaign.unknown > 0 && <div><dt>Unknown outcome</dt><dd className="mt-1 text-sm font-semibold text-[#101f3f]">{campaign.unknown}</dd></div>}
+            </dl>
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
               <button type="button" aria-expanded={recipientCampaignId === campaign.id} onClick={() => { if (recipientCampaignId === campaign.id) { setRecipientCampaignId(""); setRecipientPage([]); } else { setRecipientSearch(""); setRecipientOffset(0); void loadRecipientPage(campaign.id, 0, ""); } }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
@@ -555,7 +576,7 @@ export default function MarketingCampaignsPage() {
               {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" onClick={() => { if (editingAudienceCampaignId === campaign.id) setEditingAudienceCampaignId(""); else void openCampaignAudienceEditor(campaign); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{editingAudienceCampaignId === campaign.id ? "Close recipient selection" : "Select recipients"}</button>}
               </div>
               {recipientCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
-                <p className="text-xs leading-relaxed text-[#536a85]">These addresses are the campaign’s current audience. You can search and page through the list. Changes apply only to future batches; status does not confirm inbox placement.</p>
+              <p className="text-xs leading-relaxed text-[#536a85]">Current recipients and send status. Provider acceptance does not confirm inbox delivery.</p>
                 <div className="flex flex-wrap items-end gap-3">
                   <label className="min-w-[220px] flex-1 space-y-1 text-xs font-medium text-[#465a74]">Search this campaign
                     <input type="search" value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void loadRecipientPage(campaign.id, 0, recipientSearch); } }} placeholder="Search email or name" className={`block min-h-10 w-full rounded-lg border border-[#aebdd0] bg-white px-3 text-sm ${focus}`} />
@@ -588,7 +609,7 @@ export default function MarketingCampaignsPage() {
               {editingAudienceCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#cbd8e8] bg-white p-3">
                 <div>
                   <p className="text-sm font-semibold text-[#101f3f]">Choose who should receive future batches</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Checked contacts are included. Uncheck a contact to remove them. Contacts already sent, failed, or with an uncertain outcome are locked and cannot be re-sent in this campaign.</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Changes apply to future batches. Processed or uncertain recipients are locked.</p>
                 </div>
                 {editingAudienceLoading || audienceLoading ? <p role="status" className="text-sm text-[#536a85]">Loading contacts…</p> : <>
                   <div className="flex flex-wrap items-end gap-3">
@@ -607,10 +628,10 @@ export default function MarketingCampaignsPage() {
                   <ul className="max-h-64 divide-y divide-[#d8e0e8] overflow-auto rounded border border-[#e1e7ee] bg-[#f8fafc]" aria-label="Select campaign recipients">
                     {audienceContacts.map((contact) => {
                       const locked = lockedAudienceIds.includes(contact._id);
-                      const excludedByCampaign = campaign.excludeRegistered && Boolean(contact.isRegistered);
+                      const excludedByCampaign = campaign.excludeRegistered && Boolean(contact.isFullLearner);
                       return <li key={contact._id} className="flex items-start gap-3 px-3 py-2">
                         <input id={`edit-audience-${campaign.id}-${contact._id}`} type="checkbox" checked={locked || (!excludedByCampaign && editingAudienceIds.includes(contact._id))} disabled={locked || excludedByCampaign || editingAudienceSaving} onChange={(event) => toggleEditingAudienceContact(contact._id, event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e] disabled:opacity-60" />
-                        <label htmlFor={`edit-audience-${campaign.id}-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{locked && <span className="block text-xs text-[#536a85]">Already processed in this campaign</span>}{excludedByCampaign && <span className="block text-xs text-amber-800">Excluded: existing IFIP applicant or participant</span>}</label>
+                        <label htmlFor={`edit-audience-${campaign.id}-${contact._id}`} className="min-w-0 cursor-pointer text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}{locked && <span className="block text-xs text-[#536a85]">Already processed in this campaign</span>}{excludedByCampaign && <span className="block text-xs text-amber-800">Excluded: paid IFIP full learner</span>}</label>
                       </li>;
                     })}
                     {!audienceContacts.length && <li className="p-3 text-sm text-[#536a85]">No subscribed contacts match.</li>}
@@ -635,17 +656,17 @@ export default function MarketingCampaignsPage() {
                 {previewCampaignId === campaign.id ? "Hide branded preview" : "Preview branded email"}
               </button>
               {previewCampaignId === campaign.id && (previewLoading ? <p role="status" className="text-sm text-[#536a85]">Loading email preview…</p> : previewHtml ? <iframe title={`Branded email preview: ${campaign.name}`} sandbox="" srcDoc={previewHtml} className="h-[680px] w-full rounded-lg border border-[#cbd8e8] bg-[#f7f5ef]" /> : null)}
-              <p className="text-xs text-[#536a85]">Preview uses the production email layout with a sample greeting. Unsubscribe link is inactive.</p>
+              <p className="text-xs text-[#536a85]">Preview only. The unsubscribe link is inactive.</p>
             </div>
             <section className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3" aria-label={`Send a test email for ${campaign.name}`}>
-              <div><h4 className="text-sm font-semibold text-[#101f3f]">Test this campaign</h4><p className="mt-1 text-xs leading-relaxed text-[#536a85]">Send one test copy to an address you enter. It includes the current flyer/document attachments and is not added to the contact list or campaign audience.</p></div>
-              {testCampaignId !== campaign.id ? <button type="button" onClick={() => setTestCampaignId(campaign.id)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>Enter test recipient</button> : <form onSubmit={(event) => void sendTest(event, campaign)} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+              <div><h4 className="text-sm font-semibold text-[#101f3f]">Send a test</h4><p className="mt-1 text-xs leading-relaxed text-[#536a85]">One copy with attachments. Does not change recipients.</p></div>
+              {testCampaignId !== campaign.id ? <button type="button" onClick={() => setTestCampaignId(campaign.id)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>Enter test address</button> : <form onSubmit={(event) => void sendTest(event, campaign)} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                 <label className="space-y-1 text-xs font-medium text-[#465a74]">Email address<input required type="email" maxLength={254} autoComplete="email" value={testRecipientEmail} onChange={(event) => setTestRecipientEmail(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] bg-white px-3 text-sm font-normal ${focus}`} /></label>
                 <label className="space-y-1 text-xs font-medium text-[#465a74]">Name for greeting (optional)<input type="text" maxLength={200} autoComplete="name" value={testRecipientName} onChange={(event) => setTestRecipientName(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] bg-white px-3 text-sm font-normal ${focus}`} /></label>
                 <div className="flex gap-2"><button type="button" disabled={!!testSendingId} onClick={() => setTestCampaignId("")} className={`min-h-10 rounded-lg border border-[#aebdd0] px-3 text-sm font-semibold text-[#34445d] disabled:opacity-60 ${focus}`}>Cancel</button><button type="submit" disabled={!!testSendingId} className={`min-h-10 rounded-lg bg-[#101f3f] px-3 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{testSendingId === campaign.id ? "Sending…" : "Send test"}</button></div>
               </form>}
             </section>
-            <p className="text-xs text-[#536a85]">Provider acceptance means the email request was accepted for processing; inbox delivery is not confirmed. Batch size: {campaign.batchSize}.</p>
+            <p className="text-xs text-[#536a85]">Provider acceptance does not confirm inbox delivery. Batch size: {campaign.batchSize}.</p>
             {(campaign.status === "draft" || campaign.status === "ready") && campaign.remaining > 0 && (
               <button type="button" disabled={busyId === campaign.id} onClick={() => void openBatchConfirmation(campaign)} className={`min-h-11 rounded-lg border border-[#879bb3] px-4 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] disabled:opacity-60 ${focus}`}>
                 {busyId === campaign.id ? "Queueing…" : `Send next batch (up to ${Math.min(campaign.batchSize, campaign.remaining)})`}
@@ -660,14 +681,14 @@ export default function MarketingCampaignsPage() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#536a85]">Confirm batch</p>
             <h2 id="queue-batch-title" className="mt-1 text-xl font-bold">Queue campaign emails?</h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#465a74]">Queue up to <strong>{batchRecipients.length}</strong> marketing emails for <strong>“{queuedCampaign.name}”</strong>? Only recipients who remain opted in will receive them.</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#465a74]">Queue <strong>{batchRecipients.length}</strong> emails for <strong>“{queuedCampaign.name}”</strong>? Only contacts still opted in will receive them.</p>
           </div>
           {batchRecipientsLoading ? <p role="status" className="text-sm text-[#536a85]">Loading exact recipients for this batch…</p> : batchRecipientsError ? <p role="alert" className="text-sm text-red-700">{batchRecipientsError}</p> : <div className="max-h-56 space-y-1 overflow-auto rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3" aria-label="Exact recipients in this batch">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#536a85]">Recipients in this batch</p>
             {batchRecipients.map((recipient) => <p key={recipient.email} className="break-all text-sm text-[#34445d]">{recipient.email}</p>)}
             {!batchRecipients.length && <p className="text-sm text-[#536a85]">No pending recipients were found.</p>}
           </div>}
-          <p className="text-xs text-[#536a85]">Check these addresses before queuing. The audience snapshot was created when this campaign was saved.</p>
+          <p className="text-xs text-[#536a85]">Check these addresses before queueing.</p>
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" onClick={() => batchDialogRef.current?.close()} className={`min-h-11 rounded-lg border border-[#aebdd0] px-4 text-sm font-semibold text-[#34445d] hover:bg-[#f5f7fa] ${focus}`}>Cancel</button>
             <button type="button" disabled={busyId === queuedCampaign.id || batchRecipientsLoading || !!batchRecipientsError || !batchRecipients.length} onClick={() => { const campaign = queuedCampaign; batchDialogRef.current?.close(); void sendNextBatch(campaign); }} className={`min-h-11 rounded-lg bg-[#101f3f] px-4 text-sm font-semibold text-white disabled:opacity-60 ${focus}`}>{busyId === queuedCampaign.id ? "Queueing…" : "Queue batch"}</button>
@@ -680,7 +701,7 @@ export default function MarketingCampaignsPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#536a85]">Remove contact</p>
             <h2 id="remove-contact-title" className="mt-1 text-xl font-bold">Remove from marketing?</h2>
             <p className="mt-3 break-all text-sm font-semibold text-[#101f3f]">{contactToRemove.email}</p>
-            <p className="mt-2 text-sm leading-relaxed text-[#465a74]">This suppresses the contact from future campaigns and marks any pending campaign sends as skipped. The record is retained so a later CSV import cannot silently re-subscribe them and campaign history remains traceable.</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#465a74]">Future campaign emails will be blocked and pending sends skipped. A later CSV import will not restore this contact.</p>
           </div>
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" disabled={removingContact} onClick={() => contactDialogRef.current?.close()} className={`min-h-11 rounded-lg border border-[#aebdd0] px-4 text-sm font-semibold text-[#34445d] hover:bg-[#f5f7fa] disabled:opacity-60 ${focus}`}>Cancel</button>

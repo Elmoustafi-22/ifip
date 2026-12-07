@@ -54,7 +54,7 @@ export const getMarketingCampaignAudience = async (id: string): Promise<{ select
 export const updateMarketingCampaignAudience = async (id: string, subscriberIds: string[]): Promise<MarketingCampaign> =>
   (await authClient.put<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}/audience`, { subscriberIds })).data.campaign;
 export interface MarketingContact {
-  _id: string; email: string; name?: string; status: MarketingConsentStatus; source?: string; consentImportedAt?: string; changedAt?: string; isRegistered?: boolean;
+  _id: string; email: string; name?: string; status: MarketingConsentStatus; source?: string; consentImportedAt?: string; changedAt?: string; isFullLearner?: boolean;
 }
 export type MarketingContactSort = "email" | "name" | "status" | "changedAt" | "consentImportedAt";
 export const listMarketingContacts = async (offset = 0, limit = 50, search = "", status?: MarketingConsentStatus, sortBy: MarketingContactSort = "email", sortDirection: "asc" | "desc" = "asc", includeRegistrationStatus = false): Promise<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }> =>

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { downloadMarketingCampaignEmailAttachments, inspectMarketingCampaignUpload, validateMarketingCampaignAttachments } from '../src/utils/marketingCampaignAttachments.js';
 import { renderMarketingCampaignEmail } from '../src/services/marketingCampaigns.js';
 import { normalizeManualMarketingContacts } from '../src/utils/manualMarketingContacts.js';
+import { collectPaidLearnerEmails } from '../src/utils/marketingAudience.js';
 
 const file = (filename: string, mimetype: string, bytes: number[]) => ({ originalname: filename, mimetype, buffer: Uint8Array.from(bytes), size: bytes.length });
 
@@ -64,6 +65,18 @@ test('normalizes manually entered consented contacts and rejects invalid or dupl
     assert.throws(() => normalizeManualMarketingContacts([{ email: 'not-an-email' }]));
     assert.throws(() => normalizeManualMarketingContacts([{ email: 'Person@example.com' }, { email: 'person@example.com' }]));
     assert.throws(() => normalizeManualMarketingContacts(Array.from({ length: 101 }, (_, index) => ({ email: `p${index}@example.com` }))));
+});
+
+test('only excludes paid full learners, not people still at the application stage', () => {
+    const emails = collectPaidLearnerEmails([
+        { _id: 'user-applicant', email: 'applicant@example.com', role: 'applicant' },
+        { _id: 'user-paid', email: 'paid@example.com', role: 'applicant' },
+        { _id: 'user-learner', email: 'learner@example.com', role: 'participant' },
+        { _id: 'user-withdrawn', email: 'withdrawn@example.com', role: 'applicant' },
+    ], ['user-paid']);
+    assert.deepEqual([...emails].sort(), ['learner@example.com', 'paid@example.com']);
+    assert.equal(emails.has('applicant@example.com'), false);
+    assert.equal(emails.has('withdrawn@example.com'), false);
 });
 
 test('downloads Cloudinary assets into Outbox attachment bytes once per batch', async () => {

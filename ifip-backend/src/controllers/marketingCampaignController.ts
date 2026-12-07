@@ -6,7 +6,7 @@ import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
 import { logAction } from '../utils/auditLogger.js';
 import { renderMarketingCampaignEmail } from '../services/marketingCampaigns.js';
 import { env } from '../config/env.js';
-import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
+import { getPaidFullLearnerEmails } from '../utils/marketingAudience.js';
 import cloudinary from '../config/cloudinary.js';
 import { inspectMarketingCampaignUpload, validateMarketingCampaignAttachments } from '../utils/marketingCampaignAttachments.js';
 import { downloadMarketingCampaignEmailAttachments } from '../utils/marketingCampaignAttachments.js';
@@ -157,17 +157,17 @@ export async function createMarketingCampaign(req: Request, res: Response) {
     let audienceSubscribers = subscribers;
     let excludedRegistered = 0;
     if (shouldExcludeRegistered) {
-        const registeredEmails = await getRegisteredMarketingEmails(subscribers.map((subscriber) => subscriber.email));
-        audienceSubscribers = subscribers.filter((subscriber) => !registeredEmails.has(subscriber.email.trim().toLowerCase()));
+        const paidFullLearnerEmails = await getPaidFullLearnerEmails(subscribers.map((subscriber) => subscriber.email));
+        audienceSubscribers = subscribers.filter((subscriber) => !paidFullLearnerEmails.has(subscriber.email.trim().toLowerCase()));
         excludedRegistered = subscribers.length - audienceSubscribers.length;
     }
-    if (!audienceSubscribers.length) { res.status(400).json({ message: shouldExcludeRegistered ? 'No subscribed contacts remain after excluding existing applicants and participants.' : 'This campaign audience is empty.' }); return; }
+    if (!audienceSubscribers.length) { res.status(400).json({ message: shouldExcludeRegistered ? 'No subscribed contacts remain after excluding paid full learners.' : 'This campaign audience is empty.' }); return; }
     const campaign = await MarketingCampaign.create({
         name: name.trim(), subject: subject.trim(), message: message.trim(), attachments, batchSize, audienceMode, excludeRegistered: shouldExcludeRegistered,
         recipients: audienceSubscribers.map((subscriber) => ({ subscriberId: subscriber._id, status: 'pending' })),
         createdBy: req.user!.id,
     });
-    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; manually entered consented contacts ${manualContacts.length}; existing registrants excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; manually entered consented contacts ${manualContacts.length}; paid full learners excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
     res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered, manualContactsAdded: manualContacts.length });
 }
 
@@ -306,9 +306,9 @@ export async function updateMarketingCampaignAudience(req: Request, res: Respons
     const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed' }).select('_id email').lean();
     if (subscribed.length !== selectedIds.length) { res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the list and try again.' }); return; }
     if (campaign.excludeRegistered) {
-        const registeredEmails = await getRegisteredMarketingEmails(subscribed.map((contact) => contact.email));
-        const registeredIds = new Set(subscribed.filter((contact) => registeredEmails.has(contact.email.trim().toLowerCase())).map((contact) => String(contact._id)));
-        selectedIds = selectedIds.filter((id) => !registeredIds.has(id));
+        const paidFullLearnerEmails = await getPaidFullLearnerEmails(subscribed.map((contact) => contact.email));
+        const paidFullLearnerIds = new Set(subscribed.filter((contact) => paidFullLearnerEmails.has(contact.email.trim().toLowerCase())).map((contact) => String(contact._id)));
+        selectedIds = selectedIds.filter((id) => !paidFullLearnerIds.has(id));
     }
     const selectedSet = new Set(selectedIds);
     const now = new Date();
