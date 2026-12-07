@@ -1,6 +1,6 @@
 import { createReminderJob, getReminderJob } from '../controllers/reminderJobController.js';
 import { importMarketingContacts, listMarketingContacts, previewMarketingContacts, removeMarketingContact } from '../controllers/marketingImportController.js';
-import { createMarketingCampaign, deleteMarketingCampaign, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, queueMarketingCampaignBatch, resumeMarketingCampaign, updateMarketingCampaignAudience } from '../controllers/marketingCampaignController.js';
+import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, queueMarketingCampaignBatch, resumeMarketingCampaign, sendMarketingCampaignTest, updateMarketingCampaignAudience, uploadMarketingCampaignAttachment } from '../controllers/marketingCampaignController.js';
 import { Router } from 'express';
 import { approveBankTransfer, attachEmailedTransferProof, downloadTransferReceipt, resendTransferSetup, reviewBankTransfer, uploadTransferReceipt } from '../controllers/bankTransferController.js';
 import { recordHiringOutcome } from '../controllers/hiringOutcomeController.js';
@@ -149,6 +149,7 @@ router.post('/marketing-campaigns', createMarketingCampaign);
 router.get('/marketing-campaigns/:id', getMarketingCampaign);
 router.delete('/marketing-campaigns/:id', deleteMarketingCampaign);
 router.get('/marketing-campaigns/:id/preview', previewMarketingCampaign);
+  router.post('/marketing-campaigns/:id/test-send', sendMarketingCampaignTest);
 router.get('/marketing-campaigns/:id/recipients', listMarketingCampaignRecipients);
 router.get('/marketing-campaigns/:id/audience', getMarketingCampaignAudience);
 router.put('/marketing-campaigns/:id/audience', updateMarketingCampaignAudience);
@@ -187,6 +188,14 @@ const handleUpload = (fieldName: string) => {
 };
 
 const marketingCsvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+const marketingAttachmentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+const handleMarketingAttachmentUpload = (req: any, res: any, next: any) => {
+    marketingAttachmentUpload.single('file')(req, res, (err: any) => {
+        if (err instanceof multer.MulterError) return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Each attachment must be 8 MB or smaller.' : `Attachment upload error: ${err.message}` });
+        if (err) return res.status(400).json({ message: err.message || 'Attachment upload failed.' });
+        next();
+    });
+};
 const handleMarketingCsvUpload = (req: any, res: any, next: any) => {
     marketingCsvUpload.single('file')(req, res, (err: any) => {
         if (err instanceof multer.MulterError) return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'CSV files must be 5 MB or smaller.' : `CSV upload error: ${err.message}` });
@@ -195,6 +204,8 @@ const handleMarketingCsvUpload = (req: any, res: any, next: any) => {
     });
 };
 
+router.post('/marketing-campaign-attachments', handleMarketingAttachmentUpload, uploadMarketingCampaignAttachment);
+router.delete('/marketing-campaign-attachments', deleteMarketingCampaignAttachment);
 router.get('/registration-funnel/applicants', getRegistrationApplicants);
 router.post('/marketing-subscribers/import-preview', handleMarketingCsvUpload, previewMarketingContacts);
 router.post('/marketing-subscribers/import', handleMarketingCsvUpload, importMarketingContacts);

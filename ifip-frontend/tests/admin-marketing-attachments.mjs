@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { chromium } from '@playwright/test';
+
+const base = 'http://localhost:3110';
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await context.addInitScript(() => localStorage.setItem('accessToken', 'fixture-admin-token'));
+const uploaded = [];
+let createdCampaign;
+let testSendPayload;
+
+try {
+  await context.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/api/v1', '');
+    const json = (body, status = 200) => route.fulfill({
+      status, contentType: 'application/json',
+      headers: { 'access-control-allow-origin': base, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', 'access-control-allow-headers': '*' },
+      body: JSON.stringify(body),
+    });
+    if (request.method() === 'OPTIONS') return json({});
+    if (path === '/applications/me') return json({ role: 'admin', fullName: 'Fixture Admin' });
+    if (path === '/admin/cohorts') return json([]);
+    if (path === '/notifications') return json([]);
+    if (path === '/admin/marketing-subscribers') return json({ contacts: [], total: 0, offset: 0, limit: 50 });
+    if (path === '/admin/marketing-campaigns' && request.method() === 'GET') return json({ campaigns: createdCampaign ? [createdCampaign] : [] });
+    if (path === '/admin/marketing-campaign-attachments' && request.method() === 'POST') {
+      const body = request.postDataBuffer()?.toString('latin1') ?? '';
+      const match = body.match(/filename="([^"]+)"/);
+      assert.ok(match, 'upload request includes a filename');
+      const filename = match[1];
+      const kind = filename.endsWith('.docx') ? 'raw' : 'image';
+      const contentType = filename.endsWith('.png') ? 'image/png' : filename.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      const attachment = { publicId: `ifipp/marketing-campaigns/${filename}`, url: `https://res.cloudinary.com/fixture/${kind}/upload/v1/ifipp/marketing-campaigns/${filename}`, filename, contentType, resourceType: kind, size: 8 };
+      uploaded.push(attachment);
+      return json({ attachment }, 201);
+    }
+    if (path === '/admin/marketing-campaigns' && request.method() === 'POST') {
+      const payload = JSON.parse(request.postData() ?? '{}');
+      assert.equal(payload.attachments.length, 3);
+      assert.deepEqual(payload.attachments.map(item => item.filename), ['flyer.png', 'guide.pdf', 'agenda.docx']);
+      assert.deepEqual(payload.manualContacts, [{ email: 'personal@example.com', name: 'Fixture Person' }]);
+      assert.equal(payload.manualConsentConfirmed, true);
+      assert.equal(payload.manualConsentDate, '2026-12-05');
+      createdCampaign = { id: 'fixture-campaign', name: payload.name, subject: payload.subject, message: payload.message, attachments: payload.attachments, batchSize: 10, audienceMode: payload.audienceMode, excludeRegistered: false, status: 'draft', total: 1, accepted: 0, failed: 0, skipped: 0, remaining: 1, unknown: 0, removed: 0, registeredSkipped: 0, sending: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      return json({ campaign: createdCampaign, excludedRegistered: 0 }, 201);
+    }
+    if (path === '/admin/marketing-campaigns/fixture-campaign/preview') {
+      return json({ html: '<html><body><img src="https://res.cloudinary.com/fixture/image/upload/v1/ifipp/marketing-campaigns/flyer.png" alt="flyer.png"><a href="https://res.cloudinary.com/fixture/image/upload/v1/ifipp/marketing-campaigns/guide.pdf">guide.pdf</a></body></html>' });
+    }
+    if (path === '/admin/marketing-campaigns/fixture-campaign/test-send' && request.method() === 'POST') {
+      testSendPayload = JSON.parse(request.postData() ?? '{}');
+      return json({ message: `Campaign test queued for ${testSendPayload.email}. It was not added to the contact list or campaign audience.` });
+    }
+    return json({});
+  });
+  await context.route('https://res.cloudinary.com/fixture/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+    return route.fulfill({ status: 200, contentType: 'application/pdf', body: Buffer.from('%PDF-1.4 fixture') });
+  });
+  await context.route('https://view.officeapps.live.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Fixture document preview</body></html>' }));
+
+  const page = await context.newPage();
+  const unexpectedPageErrors = [];
+  page.on('pageerror', error => { if (!error.message.includes('document is sandboxed')) unexpectedPageErrors.push(error.message); });
+  await page.goto(`${base}/admin/marketing`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await page.getByRole('heading', { name: 'Email campaigns' }).waitFor({ timeout: 15000 }).catch(async error => {
+    console.error('Admin page content:', (await page.locator('body').innerText()).slice(0, 1200));
+    throw error;
+  });
+  await page.locator('form').filter({ hasText: 'Create campaign' }).locator('select').first().selectOption('selected');
+  await page.getByLabel('Email address').first().fill('personal@example.com');
+  await page.getByLabel('Name (optional)').fill('Fixture Person');
+  await page.getByRole('button', { name: 'Add contact', exact: true }).click();
+  await page.getByLabel('Consent date (optional)').fill('2026-12-05');
+  await page.getByLabel(/Consent confirmed/).check();
+  await page.getByLabel('Campaign name').fill('Attachment fixture');
+  await page.getByLabel('Email subject').fill('Your programme flyer');
+  await page.getByLabel('Message').fill('Please review the attached programme materials.');
+  await page.getByLabel('Recipients per batch').fill('10');
+  await page.locator('input[type="file"]').nth(1).setInputFiles([
+    { name: 'flyer.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+    { name: 'guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-fixture') },
+    { name: 'agenda.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04]) },
+  ]);
+  await page.getByRole('status').filter({ hasText: '3 attachments uploaded' }).waitFor();
+  await page.getByRole('button', { name: 'Preview file' }).first().waitFor();
+  await page.getByRole('status').filter({ hasText: '3 attachments uploaded' }).waitFor();
+  assert.equal(uploaded.length, 3);
+  assert.equal(uploaded.find(item => item.filename === 'guide.pdf')?.resourceType, 'image');
+  await page.getByRole('button', { name: 'Preview file: flyer.png' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('img', { name: 'Flyer preview: flyer.png' }).waitFor();
+  await page.getByRole('button', { name: 'Preview file: guide.pdf' }).focus();
+  await page.keyboard.press('Space');
+  await page.locator('iframe[title="PDF preview: guide.pdf"]').waitFor({ state: 'attached' });
+  await page.getByRole('button', { name: 'Preview file: agenda.docx' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('iframe[title="DOCX preview: agenda.docx"]').waitFor({ state: 'attached' });
+  assert.match(await page.locator('iframe[title="DOCX preview: agenda.docx"]').getAttribute('src'), /view\.officeapps\.live\.com/);
+
+  await page.getByRole('button', { name: 'Save campaign' }).click();
+  await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+  await page.getByRole('button', { name: 'Preview branded email' }).click();
+  await page.locator('iframe[title="Branded email preview: Attachment fixture"]').waitFor();
+  await page.getByRole('button', { name: 'Enter test recipient' }).click();
+  await page.getByLabel('Email address').fill('personal@example.com');
+  await page.getByLabel('Name for greeting (optional)').fill('Fixture Person');
+  await page.getByRole('button', { name: 'Send test' }).click();
+  await page.getByRole('status').filter({ hasText: 'Campaign test queued for personal@example.com' }).waitFor();
+  assert.deepEqual(testSendPayload, { email: 'personal@example.com', name: 'Fixture Person' });
+  assert.equal(createdCampaign.attachments.length, 3);
+  assert.deepEqual(unexpectedPageErrors, []);
+  console.log('Campaign browser flow passed: upload, flyer/PDF/DOCX preview, manual consented contact, campaign save, branded preview, and one-off test recipient.');
+} finally {
+  await context.close();
+  await browser.close();
+}

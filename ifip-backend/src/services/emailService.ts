@@ -1,4 +1,5 @@
 import { Outbox } from '@getoutbox/sdk';
+import type { Attachment } from '@getoutbox/sdk';
 import { env } from '../config/env.js';
 import { Cohort, type ICohort } from '../models/Cohort.js';
 import type { IPartnerOrganization } from '../models/PartnerOrganization.js';
@@ -15,10 +16,11 @@ export const EMAIL_SENDERS = {
     ADMIN: 'IFIP Administration',
 } as const;
 
-export async function sendMarketingEmail(to: string, subject: string, html: string, oneClickUnsubscribeUrl: string, idempotencyKey: string) {
+export async function sendMarketingEmail(to: string, subject: string, html: string, oneClickUnsubscribeUrl: string | null, idempotencyKey: string, attachments: Attachment[] = []) {
     return outbox.send({
         from: env.EMAIL_FROM, fromName: EMAIL_SENDERS.ADMISSIONS, replyTo: env.EMAIL_REPLY_TO, to, subject, html,
-        headers: { 'List-Unsubscribe': `<${oneClickUnsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+        ...(oneClickUnsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${oneClickUnsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+        ...(attachments.length ? { attachments } : {}),
     }, { idempotencyKey });
 }
 

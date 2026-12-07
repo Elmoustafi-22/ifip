@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { MarketingCampaign, campaignSummary } from '../models/MarketingCampaign.js';
 import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
@@ -6,6 +7,80 @@ import { logAction } from '../utils/auditLogger.js';
 import { renderMarketingCampaignEmail } from '../services/marketingCampaigns.js';
 import { env } from '../config/env.js';
 import { getRegisteredMarketingEmails } from '../utils/marketingAudience.js';
+import cloudinary from '../config/cloudinary.js';
+import { inspectMarketingCampaignUpload, validateMarketingCampaignAttachments } from '../utils/marketingCampaignAttachments.js';
+import { downloadMarketingCampaignEmailAttachments } from '../utils/marketingCampaignAttachments.js';
+import { sendMarketingEmail } from '../services/emailService.js';
+import { normalizeManualMarketingContacts } from '../utils/manualMarketingContacts.js';
+
+class ManualMarketingContactConflict extends Error {}
+
+async function addManuallyConsentedContact(contact: { email: string; name?: string }, consentDate: Date | undefined, adminId: string) {
+    const recordAt = new Date();
+    const existing = await MarketingSubscriber.findOne({ email: contact.email }).select('_id email name status').lean();
+    if (existing?.status === 'declined' || existing?.status === 'unsubscribed') {
+        throw new ManualMarketingContactConflict(`${contact.email} has previously declined or unsubscribed and cannot be re-added manually.`);
+    }
+    if (existing?.status === 'subscribed') return existing;
+    const consentFields = {
+        ...(contact.name ? { name: contact.name } : {}), status: 'subscribed' as const, source: 'manual_entry' as const, consentSource: 'manual_entry' as const,
+        ...(consentDate ? { consentDate } : {}), consentRecordedAt: recordAt, consentRecordedBy: new Types.ObjectId(adminId), changedAt: recordAt,
+    };
+    if (existing) {
+        const updated = await MarketingSubscriber.findOneAndUpdate(
+            { _id: existing._id, status: 'unknown' }, { $set: consentFields }, { returnDocument: 'after' },
+        ).lean();
+        if (updated?.status === 'subscribed') return updated;
+        const current = await MarketingSubscriber.findOne({ email: contact.email }).select('_id email name status').lean();
+        if (current?.status === 'subscribed') return current;
+        throw new ManualMarketingContactConflict(`${contact.email} changed preference while the campaign was being prepared. Refresh and try again.`);
+    }
+    try {
+        return await MarketingSubscriber.create({ email: contact.email, ...consentFields });
+    } catch (error) {
+        if ((error as { code?: number }).code !== 11000) throw error;
+        const current = await MarketingSubscriber.findOne({ email: contact.email }).select('_id email name status').lean();
+        if (current?.status === 'subscribed') return current;
+        throw new ManualMarketingContactConflict(`${contact.email} already has a marketing preference and cannot be added manually.`);
+    }
+}
+
+export async function uploadMarketingCampaignAttachment(req: Request, res: Response) {
+    if (!req.file) { res.status(400).json({ message: 'Choose an attachment to upload.' }); return; }
+    let inspected: ReturnType<typeof inspectMarketingCampaignUpload>;
+    try { inspected = inspectMarketingCampaignUpload(req.file); }
+    catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'This attachment is not supported.' }); return; }
+    try {
+        const result = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Cloud storage upload timed out. Please try again.')), 30_000);
+            const stream = cloudinary.uploader.upload_stream(
+                { resource_type: inspected.resourceType, folder: 'ifipp/marketing-campaigns', use_filename: true, unique_filename: true },
+                (error, uploaded) => {
+                    clearTimeout(timer);
+                    if (error || !uploaded) reject(error || new Error('Cloudinary upload returned an empty result.'));
+                    else resolve(uploaded as { secure_url: string; public_id: string });
+                },
+            );
+            stream.end(req.file!.buffer);
+        });
+        res.status(201).json({ attachment: { publicId: result.public_id, url: result.secure_url, filename: inspected.filename, contentType: inspected.contentType, resourceType: inspected.resourceType, size: req.file.size } });
+    } catch (error) {
+        res.status(502).json({ message: error instanceof Error ? error.message : 'Unable to upload this attachment.' });
+    }
+}
+
+export async function deleteMarketingCampaignAttachment(req: Request, res: Response) {
+    const { publicId, resourceType } = req.body ?? {};
+    if (typeof publicId !== 'string' || !publicId.startsWith('ifipp/marketing-campaigns/') || !['image', 'raw'].includes(resourceType)) {
+        res.status(400).json({ message: 'This attachment cannot be removed.' }); return;
+    }
+    if (await MarketingCampaign.exists({ 'attachments.publicId': publicId })) {
+        res.status(409).json({ message: 'This file is already attached to a saved campaign.' }); return;
+    }
+    const result = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+    if (result.result !== 'ok' && result.result !== 'not found') { res.status(502).json({ message: 'Unable to remove this uploaded attachment.' }); return; }
+    res.json({ message: 'Attachment removed.' });
+}
 
 export async function listMarketingCampaigns(_req: Request, res: Response) {
     const campaigns = await MarketingCampaign.find().sort({ createdAt: -1 }).limit(100).lean();
@@ -14,6 +89,25 @@ export async function listMarketingCampaigns(_req: Request, res: Response) {
 
 export async function createMarketingCampaign(req: Request, res: Response) {
     const { name, subject, message, batchSize, audienceMode, subscriberIds, excludeRegistered } = req.body ?? {};
+    let manualContacts;
+    try { manualContacts = normalizeManualMarketingContacts(req.body?.manualContacts); }
+    catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'One or more manual contacts are invalid.' }); return; }
+    const manualConsentConfirmed = req.body?.manualConsentConfirmed === true;
+    let manualConsentDate: Date | undefined;
+    if (req.body?.manualConsentDate !== undefined && req.body.manualConsentDate !== '') {
+        const rawDate = req.body.manualConsentDate;
+        const candidate = typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(`${rawDate}T00:00:00.000Z`) : new Date('invalid');
+        if (!Number.isFinite(candidate.getTime()) || candidate.toISOString().slice(0, 10) !== rawDate || candidate.getTime() > Date.now()) {
+            res.status(400).json({ message: 'Enter a valid consent date that is not in the future.' }); return;
+        }
+        manualConsentDate = candidate;
+    }
+    if (manualContacts.length && (audienceMode !== 'selected' || !manualConsentConfirmed)) {
+        res.status(400).json({ message: 'Manual contacts require the specific-contact audience and an explicit confirmation that each person opted in.' }); return;
+    }
+    let attachments;
+    try { attachments = validateMarketingCampaignAttachments(req.body?.attachments, env.CLOUDINARY_CLOUD_NAME); }
+    catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'One or more attachments are invalid.' }); return; }
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 160 ||
         typeof subject !== 'string' || !subject.trim() || subject.length > 250 ||
         typeof message !== 'string' || !message.trim() || message.length > 30000 ||
@@ -23,18 +117,40 @@ export async function createMarketingCampaign(req: Request, res: Response) {
         res.status(400).json({ message: 'Enter a campaign name, subject, message, batch size, and audience.' }); return;
     }
     let audienceQuery: Record<string, unknown> = { status: 'subscribed' };
+    let selectedSubscribers: any[] = [];
     if (audienceMode === 'selected') {
-        if (!Array.isArray(subscriberIds) || !subscriberIds.length || subscriberIds.length > 50000 ||
+        if (!Array.isArray(subscriberIds) || subscriberIds.length > 50000 ||
             subscriberIds.some((id: unknown) => typeof id !== 'string' || !Types.ObjectId.isValid(id))) {
-            res.status(400).json({ message: 'Select at least one valid subscribed contact for this campaign.' }); return;
+            res.status(400).json({ message: 'Submit a valid list of subscribed contacts for this campaign.' }); return;
         }
         const uniqueIds = [...new Set(subscriberIds as string[])];
         if (uniqueIds.length !== subscriberIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
+        if (!uniqueIds.length && !manualContacts.length) { res.status(400).json({ message: 'Select or add at least one subscribed contact for this campaign.' }); return; }
         audienceQuery = { ...audienceQuery, _id: { $in: uniqueIds } };
+        selectedSubscribers = await MarketingSubscriber.find(audienceQuery).select('_id email name status').lean();
+        if (selectedSubscribers.length !== uniqueIds.length) {
+            res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the contact list and choose the audience again.' }); return;
+        }
     }
-    const subscribers = await MarketingSubscriber.find(audienceQuery).select('_id email').lean();
-    if (audienceMode === 'selected' && subscribers.length !== subscriberIds.length) {
-        res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the contact list and choose the audience again.' }); return;
+    let subscribers = audienceMode === 'selected'
+        ? selectedSubscribers
+        : await MarketingSubscriber.find(audienceQuery).select('_id email name status').lean();
+    if (manualContacts.length) {
+        const blockedContacts = await MarketingSubscriber.find({
+            email: { $in: manualContacts.map((contact) => contact.email) }, status: { $in: ['declined', 'unsubscribed'] },
+        }).select('email').lean();
+        if (blockedContacts.length) {
+            res.status(409).json({ message: `${blockedContacts.map((contact) => contact.email).join(', ')} previously declined or unsubscribed and cannot be re-added manually.` }); return;
+        }
+        let manualSubscribers;
+        try { manualSubscribers = await Promise.all(manualContacts.map((contact) => addManuallyConsentedContact(contact, manualConsentDate, req.user!.id))); }
+        catch (error) {
+            if (error instanceof ManualMarketingContactConflict) { res.status(409).json({ message: error.message }); return; }
+            throw error;
+        }
+        const byId = new Map(subscribers.map((subscriber) => [String(subscriber._id), subscriber]));
+        for (const subscriber of manualSubscribers) byId.set(String(subscriber._id), subscriber);
+        subscribers = [...byId.values()];
     }
     if (subscribers.length > 50000) { res.status(413).json({ message: 'The eligible audience exceeds the current campaign limit.' }); return; }
     const shouldExcludeRegistered = excludeRegistered === true;
@@ -47,12 +163,12 @@ export async function createMarketingCampaign(req: Request, res: Response) {
     }
     if (!audienceSubscribers.length) { res.status(400).json({ message: shouldExcludeRegistered ? 'No subscribed contacts remain after excluding existing applicants and participants.' : 'This campaign audience is empty.' }); return; }
     const campaign = await MarketingCampaign.create({
-        name: name.trim(), subject: subject.trim(), message: message.trim(), batchSize, audienceMode, excludeRegistered: shouldExcludeRegistered,
+        name: name.trim(), subject: subject.trim(), message: message.trim(), attachments, batchSize, audienceMode, excludeRegistered: shouldExcludeRegistered,
         recipients: audienceSubscribers.map((subscriber) => ({ subscriberId: subscriber._id, status: 'pending' })),
         createdBy: req.user!.id,
     });
-    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; existing registrants excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
-    res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered });
+    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; manually entered consented contacts ${manualContacts.length}; existing registrants excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered, manualContactsAdded: manualContacts.length });
 }
 
 export async function queueMarketingCampaignBatch(req: Request, res: Response) {
@@ -86,20 +202,44 @@ export async function deleteMarketingCampaign(req: Request, res: Response) {
     const campaign = await MarketingCampaign.findOneAndDelete({
         _id: campaignId,
         status: { $nin: ['queued', 'processing'] },
-    }).select('name recipients');
+    }).select('name recipients attachments');
     if (!campaign) {
         const exists = await MarketingCampaign.exists({ _id: campaignId });
         res.status(exists ? 409 : 404).json({ message: exists ? 'A queued or sending campaign cannot be deleted.' : 'Campaign not found.' }); return;
     }
     void logAction(req, 'MARKETING_CAMPAIGN_DELETED', `Deleted campaign ${campaign._id} (${campaign.recipients.length} recipient records)`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    for (const attachment of campaign.attachments ?? []) {
+        if (!await MarketingCampaign.exists({ 'attachments.publicId': attachment.publicId })) {
+            await cloudinary.uploader.destroy(attachment.publicId, { resource_type: attachment.resourceType }).catch(() => undefined);
+        }
+    }
     res.json({ id: String(campaign._id), message: 'Campaign and its recipient history were deleted.' });
 }
 
 export async function previewMarketingCampaign(req: Request, res: Response) {
-    const campaign = await MarketingCampaign.findById(req.params.id).select('subject message').lean();
+    const campaign = await MarketingCampaign.findById(req.params.id).select('subject message attachments').lean();
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
-    const html = renderMarketingCampaignEmail(campaign.subject, campaign.message, 'there', `${env.CLIENT_URL}/unsubscribe?token=preview-only`);
+    const html = renderMarketingCampaignEmail(campaign.subject, campaign.message, 'there', `${env.CLIENT_URL}/unsubscribe?token=preview-only`, campaign.attachments ?? []);
     res.json({ html });
+}
+
+export async function sendMarketingCampaignTest(req: Request, res: Response) {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length > 200) {
+        res.status(400).json({ message: 'Enter a valid test email address and an optional name up to 200 characters.' }); return;
+    }
+    const campaign = await MarketingCampaign.findById(req.params.id).select('name subject message attachments').lean();
+    if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
+    try {
+        const attachments = await downloadMarketingCampaignEmailAttachments(campaign.attachments ?? [], env.CLOUDINARY_CLOUD_NAME);
+        const html = renderMarketingCampaignEmail(campaign.subject, campaign.message, name.split(/\s+/)[0] ?? '', '', campaign.attachments ?? [], email);
+        await sendMarketingEmail(email, `[TEST] ${campaign.subject}`, html, null, `marketing-test:${campaign._id}:${randomUUID()}`, attachments);
+    } catch (error) {
+        res.status(502).json({ message: error instanceof Error ? error.message : 'Unable to send the campaign test email.' }); return;
+    }
+    void logAction(req, 'MARKETING_CAMPAIGN_TEST_SENT', `Sent a one-off test for campaign ${campaign._id}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.json({ message: `Campaign test queued for ${email}. It was not added to the contact list or campaign audience.` });
 }
 
 export async function listMarketingCampaignRecipients(req: Request, res: Response) {

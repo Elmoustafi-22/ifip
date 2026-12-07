@@ -21,17 +21,29 @@ export const unsubscribeMarketing = async (token: string): Promise<void> => {
 
 export interface MarketingCampaign {
   id: string; name: string; subject: string; message: string; batchSize: number; audienceMode: "selected" | "all_subscribed"; excludeRegistered: boolean;
+  attachments: MarketingCampaignAttachment[];
   status: "draft" | "queued" | "processing" | "ready" | "interrupted" | "completed";
   total: number; accepted: number; failed: number; skipped: number; remaining: number; unknown: number; removed: number; registeredSkipped: number;
   sending: number;
   createdAt: string; updatedAt: string;
 }
+export interface MarketingCampaignAttachment { publicId: string; url: string; filename: string; contentType: string; resourceType: "image" | "raw"; size: number }
 export const listMarketingCampaigns = async (): Promise<MarketingCampaign[]> =>
   (await authClient.get<{ campaigns: MarketingCampaign[] }>("/admin/marketing-campaigns")).data.campaigns;
-export const createMarketingCampaign = async (payload: { name: string; subject: string; message: string; batchSize: number; audienceMode: "selected" | "all_subscribed"; subscriberIds?: string[]; excludeRegistered: boolean }): Promise<{ campaign: MarketingCampaign; excludedRegistered: number }> =>
-  (await authClient.post<{ campaign: MarketingCampaign; excludedRegistered: number }>("/admin/marketing-campaigns", payload)).data;
+export const createMarketingCampaign = async (payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number; audienceMode: "selected" | "all_subscribed"; subscriberIds?: string[]; manualContacts?: { email: string; name?: string }[]; manualConsentConfirmed?: boolean; manualConsentDate?: string; excludeRegistered: boolean }): Promise<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }> =>
+  (await authClient.post<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }>("/admin/marketing-campaigns", payload)).data;
+export const uploadMarketingCampaignAttachment = async (file: File): Promise<MarketingCampaignAttachment> => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return (await authClient.post<{ attachment: MarketingCampaignAttachment }>("/admin/marketing-campaign-attachments", formData)).data.attachment;
+};
+export const deleteMarketingCampaignAttachment = async (attachment: MarketingCampaignAttachment): Promise<void> => {
+  await authClient.delete("/admin/marketing-campaign-attachments", { data: { publicId: attachment.publicId, resourceType: attachment.resourceType } });
+};
 export const previewMarketingCampaign = async (id: string): Promise<string> =>
   (await authClient.get<{ html: string }>(`/admin/marketing-campaigns/${id}/preview`)).data.html;
+export const sendMarketingCampaignTest = async (id: string, email: string, name = ""): Promise<{ message: string }> =>
+  (await authClient.post<{ message: string }>(`/admin/marketing-campaigns/${id}/test-send`, { email, name })).data;
 export interface MarketingCampaignRecipient {
   subscriberId: string; email: string; name: string; status: "pending" | "sending" | "accepted" | "failed" | "skipped" | "unknown" | "removed" | "registered"; updatedAt: string | null;
 }
