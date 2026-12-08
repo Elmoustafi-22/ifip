@@ -56,8 +56,8 @@ export default function MarketingCampaignsPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const flyerInsertRef = useRef<((value: string, atTop: boolean) => void) | null>(null);
-  const captureFlyerInserter = useCallback((insert: (value: string, atTop: boolean) => void) => { flyerInsertRef.current = insert; }, []);
+  const flyerInsertRef = useRef<((attachment: { publicId: string; url: string; filename: string }) => void) | null>(null);
+  const captureFlyerInserter = useCallback((insert: (attachment: { publicId: string; url: string; filename: string }) => void) => { flyerInsertRef.current = insert; }, []);
   const [campaignAttachments, setCampaignAttachments] = useState<MarketingCampaignAttachment[]>([]);
   const [editingCampaignId, setEditingCampaignId] = useState("");
   const [editingOriginalAttachmentIds, setEditingOriginalAttachmentIds] = useState<string[]>([]);
@@ -209,7 +209,8 @@ export default function MarketingCampaignsPage() {
         try {
           const attachment = await uploadMarketingCampaignAttachment(file);
           setCampaignAttachments((current) => [...current, attachment]);
-          setAttachmentPreviewId(attachment.publicId);
+          if (attachment.contentType.startsWith("image/")) flyerInsertRef.current?.(attachment);
+          else setAttachmentPreviewId(attachment.publicId);
         } catch (reason) {
           const detail = reason instanceof Error ? reason.message : "The server rejected the upload.";
           throw new Error(`Could not upload ${file.name}: ${detail}`);
@@ -246,9 +247,9 @@ export default function MarketingCampaignsPage() {
     setEditingCampaignId(""); setEditingOriginalAttachmentIds([]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setManualContacts([]); setManualConsentConfirmed(false); setError("");
   };
 
-  const insertFlyer = (attachment: MarketingCampaignAttachment, position: "top" | "cursor") => {
-    const marker = `{{flyer:${attachment.publicId}}}`;
-    flyerInsertRef.current?.(marker, position === "top");
+  const removeInlineFlyer = (publicId: string) => {
+    const attachment = campaignAttachments.find((item) => item.publicId === publicId);
+    if (attachment) void removeCampaignAttachment(attachment);
   };
   const sendNextBatch = async (campaign: MarketingCampaign) => {
     setBusyId(campaign.id); setError(""); setNotice("");
@@ -522,13 +523,13 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} toolbarAddon={<>
+            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
               <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
                 <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
             </>} />
-            {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
+            <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Flyers appear where inserted. Remove a flyer from the image preview in the editor.</span>
           </label>
         </section>
         {!editingCampaignId && <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
@@ -614,20 +615,16 @@ export default function MarketingCampaignsPage() {
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3">
           <h3 id="campaign-attachments-heading" className="sr-only">Attachments</h3>
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Preparing and uploading campaign attachments…" : ""}</p>
-          {campaignAttachments.length > 0 && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign attachments">
-            {campaignAttachments.map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+          {campaignAttachments.some((attachment) => !attachment.contentType.startsWith("image/")) && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign document attachments">
+            {campaignAttachments.filter((attachment) => !attachment.contentType.startsWith("image/")).map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 break-all text-[#34445d]">{attachment.filename} <span className="text-xs text-[#536a85]">({(attachment.size / (1024 * 1024)).toFixed(2)} MB)</span></span>
               <span className="flex flex-wrap gap-2">
-                {attachment.contentType.startsWith("image/") && <>
-                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFlyer(attachment, "top")} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>Place at top</button>
-                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFlyer(attachment, "cursor")} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>Place at cursor</button>
-                </>}
                 <button type="button" aria-label={`${attachmentPreviewId === attachment.publicId ? "Hide preview" : "Preview file"}: ${attachment.filename}`} aria-expanded={attachmentPreviewId === attachment.publicId} onClick={() => setAttachmentPreviewId((current) => current === attachment.publicId ? "" : attachment.publicId)} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] ${focus}`}>{attachmentPreviewId === attachment.publicId ? "Hide preview" : "Preview file"}</button>
                 <button type="button" aria-label={`Remove ${attachment.filename}`} disabled={uploadingAttachment || saving} onClick={() => void removeCampaignAttachment(attachment)} className={`min-h-9 rounded border border-[#879bb3] px-3 text-xs font-semibold text-[#101f3f] disabled:opacity-50 ${focus}`}>Remove</button>
               </span>
             </li>)}
           </ul>}
-          {campaignAttachments.map((attachment) => attachmentPreviewId === attachment.publicId && <div key={`preview-${attachment.publicId}`} className="space-y-2 rounded-lg border border-[#cbd8e8] bg-white p-3">
+          {campaignAttachments.filter((attachment) => !attachment.contentType.startsWith("image/")).map((attachment) => attachmentPreviewId === attachment.publicId && <div key={`preview-${attachment.publicId}`} className="space-y-2 rounded-lg border border-[#cbd8e8] bg-white p-3">
             <h4 className="text-sm font-semibold text-[#101f3f]">Preview: {attachment.filename}</h4>
             {attachment.contentType.startsWith("image/") ? <Image src={attachment.url} alt={`Flyer preview: ${attachment.filename}`} width={1200} height={900} unoptimized className="mx-auto max-h-[32rem] max-w-full rounded object-contain" />
               : attachment.contentType === "application/pdf" ? <iframe title={`PDF preview: ${attachment.filename}`} src={attachment.url} className="h-[32rem] w-full rounded border border-[#d8e0e8]" />

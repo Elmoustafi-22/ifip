@@ -78,6 +78,16 @@ test('places flyer images at their message markers and leaves unplaced flyers at
     assert.equal(html.match(new RegExp(placed.url, 'g'))?.length, 1);
 });
 
+test('renders editor-embedded flyer images at the saved cursor position', () => {
+    const flyer = { publicId: 'ifipp/marketing-campaigns/inline', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/inline.webp', filename: 'inline.webp', contentType: 'image/webp', resourceType: 'image' as const, size: 10 };
+    const html = renderMarketingCampaignEmail('Update', `<p>Before</p><img src="${flyer.url}" alt="${flyer.filename}" data-campaign-flyer="${flyer.publicId}"><p>After</p>`, '', '', [flyer]);
+    const before = html.indexOf('Before');
+    const placed = html.indexOf(`src="${flyer.url}"`);
+    const after = html.indexOf('After');
+    assert.ok(before < placed && placed < after);
+    assert.equal(html.match(new RegExp(flyer.url, 'g'))?.length, 1);
+});
+
 test('marks manual campaign test copies and keeps them out of the opted-in footer flow', () => {
     const html = renderMarketingCampaignEmail('Programme update', 'Please review this.', 'Sam', '', [], 'sam@example.com');
     assert.match(html, /CAMPAIGN TEST/);

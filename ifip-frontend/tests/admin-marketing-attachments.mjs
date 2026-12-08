@@ -105,9 +105,7 @@ try {
   await page.getByRole('status').filter({ hasText: '3 attachments uploaded' }).waitFor();
   assert.equal(uploaded.length, 3);
   assert.equal(uploaded.find(item => item.filename === 'guide.pdf')?.resourceType, 'image');
-  await page.getByRole('button', { name: 'Preview file: flyer.png' }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('img', { name: 'Flyer preview: flyer.png' }).waitFor();
+  await page.locator('.ProseMirror img[alt="flyer.png"]').waitFor();
   await page.getByRole('button', { name: 'Preview file: guide.pdf' }).focus();
   await page.keyboard.press('Space');
   await page.locator('iframe[title="PDF preview: guide.pdf"]').waitFor({ state: 'attached' });

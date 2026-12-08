@@ -14,7 +14,7 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => (
 
 function sanitizeCampaignMessage(message: string) {
     const flyerMarkers: string[] = [];
-    const withFlyerTokens = message.replace(/\{\{flyer:([^{}]+)\}\}/g, (marker) => {
+    const withFlyerTokens = message.replace(/<img\b(?=[^>]*\bdata-campaign-flyer=["']([^"']+)["'])[^>]*>/gi, (_tag, publicId: string) => `{{flyer:${publicId}}}`).replace(/\{\{flyer:([^{}]+)\}\}/g, (marker) => {
         const token = `IFIPCAMPAIGNFLYER${flyerMarkers.length}TOKEN`;
         flyerMarkers.push(marker);
         return token;

@@ -2,12 +2,14 @@
 
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { Node, mergeAttributes } from "@tiptap/core";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import {
   HiOutlineBold,
   HiOutlineItalic,
@@ -35,12 +37,23 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
-  onInsertReady?: (insert: (value: string, atTop: boolean) => void) => void;
+  onInsertReady?: (insert: (attachment: { publicId: string; url: string; filename: string }) => void) => void;
+  onRemoveFlyer?: (publicId: string) => void;
   toolbarAddon?: ReactNode;
 }
 
-export default function RichTextEditor({ value, onChange, onInsertReady, toolbarAddon }: RichTextEditorProps) {
+function CampaignFlyerView({ node, deleteNode, extension }: NodeViewProps) {
+  const { src, alt, publicId } = node.attrs as { src: string; alt: string; publicId: string };
+  return <NodeViewWrapper className="my-4 rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+    <img src={src} alt={alt} className="mx-auto max-h-[420px] max-w-full rounded object-contain" />
+    <button type="button" onClick={() => { extension.options.onRemoveFlyer?.(publicId); deleteNode(); }} className="mt-2 min-h-9 rounded border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700">Remove flyer</button>
+  </NodeViewWrapper>;
+}
+
+export default function RichTextEditor({ value, onChange, onInsertReady, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
+  const onRemoveFlyerRef = useRef(onRemoveFlyer);
+  useEffect(() => { onRemoveFlyerRef.current = onRemoveFlyer; }, [onRemoveFlyer]);
 
   const editor = useEditor({
     extensions: [
@@ -48,6 +61,20 @@ export default function RichTextEditor({ value, onChange, onInsertReady, toolbar
         heading: {
           levels: [1, 2, 3, 4],
         },
+      }),
+      Node.create({
+        name: "campaignFlyer",
+        group: "block",
+        atom: true,
+        selectable: true,
+        addOptions() { return { onRemoveFlyer: (publicId: string) => onRemoveFlyerRef.current?.(publicId) }; },
+        addAttributes() { return { publicId: { default: null }, src: { default: null }, alt: { default: "Flyer" } }; },
+        parseHTML() { return [{ tag: "img[data-campaign-flyer]", getAttrs: (element) => ({ publicId: (element as HTMLElement).getAttribute("data-campaign-flyer"), src: (element as HTMLImageElement).getAttribute("src"), alt: (element as HTMLImageElement).getAttribute("alt") }) }]; },
+        renderHTML({ HTMLAttributes }) {
+          const { publicId, ...imageAttributes } = HTMLAttributes;
+          return ["img", mergeAttributes(imageAttributes, { "data-campaign-flyer": publicId })];
+        },
+        addNodeView() { return ReactNodeViewRenderer(CampaignFlyerView); },
       }),
       Table.configure({
         resizable: true,
@@ -84,9 +111,8 @@ export default function RichTextEditor({ value, onChange, onInsertReady, toolbar
 
   useEffect(() => {
     if (!editor || !onInsertReady) return;
-    onInsertReady((content, atTop) => {
-      if (atTop) editor.chain().focus().setTextSelection(1).insertContent(content).run();
-      else editor.chain().focus().insertContent(content).run();
+    onInsertReady((attachment) => {
+      editor.chain().focus().insertContent({ type: "campaignFlyer", attrs: { publicId: attachment.publicId, src: attachment.url, alt: attachment.filename } }).run();
     });
   }, [editor, onInsertReady]);
 
