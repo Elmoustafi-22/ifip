@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import RichTextEditor from "@/components/RichTextEditor";
 import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
@@ -479,7 +480,7 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <textarea ref={messageInputRef} required rows={6} maxLength={30000} value={message} onChange={(event) => setMessage(event.target.value)} className={`w-full rounded-lg border border-[#aebdd0] px-3 py-2 font-normal ${focus}`} />
+            <RichTextEditor value={message} onChange={setMessage} placeholder="Write your campaign email…" />
             {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
           </label>
         </section>
