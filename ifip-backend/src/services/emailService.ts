@@ -888,7 +888,7 @@ export const sendAdminEnrollmentDigest = async (to: string, newStudentCount: num
     await send(to, 'Admin Notice: New Enrollments Logged — IFIP', html, EMAIL_SENDERS.ADMIN);
 };
 
-export const sendCustomBroadcastEmail = async (to: string, title: string, message: string) => {
+export const renderCustomBroadcastEmail = (title: string, message: string) => {
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
@@ -912,7 +912,11 @@ export const sendCustomBroadcastEmail = async (to: string, title: string, messag
         </div>
     </div>
     `;
-    await send(to, `Announcement: ${title} — IFIP`, html, EMAIL_SENDERS.ADMIN);
+    return html;
+};
+
+export const sendCustomBroadcastEmail = async (to: string, title: string, message: string) => {
+    await send(to, `Announcement: ${title} — IFIP`, renderCustomBroadcastEmail(title, message), EMAIL_SENDERS.ADMIN);
 };
 
 export const sendAdminInvitationEmail = async (to: string, name: string, role: string, title: string, token: string) => {

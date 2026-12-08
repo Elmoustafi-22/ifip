@@ -9,6 +9,7 @@ const uploaded = [];
 let createdCampaign;
 let updatedCampaignPayload;
 let testSendPayload;
+let draftPreviewPayload;
 
 try {
   await context.route('**/api/v1/**', async route => {
@@ -29,6 +30,10 @@ try {
       { _id: '000000000000000000000002', email: 'paid@example.com', name: 'Full Learner', status: 'subscribed', isFullLearner: true },
     ], total: 2, offset: 0, limit: 50 });
     if (path === '/admin/marketing-campaigns' && request.method() === 'GET') return json({ campaigns: createdCampaign ? [createdCampaign] : [] });
+    if (path === '/admin/marketing-campaigns/preview-draft' && request.method() === 'POST') {
+      draftPreviewPayload = JSON.parse(request.postData() ?? '{}');
+      return json({ html: `<html><body><h1>${draftPreviewPayload.subject}</h1>${draftPreviewPayload.message}</body></html>` });
+    }
     if (path === '/admin/marketing-campaign-attachments' && request.method() === 'POST') {
       const body = request.postDataBuffer()?.toString('latin1') ?? '';
       const match = body.match(/filename="([^"]+)"/);
@@ -126,6 +131,18 @@ try {
   await page.getByRole('button', { name: 'Move flyer.png up', exact: true }).click();
   const movedUp = await page.locator('.ProseMirror').innerHTML();
   assert.ok(movedUp.indexOf('alt="flyer.png"') < movedUp.indexOf('Text below the flyer'), 'move control places flyer above text');
+  await page.getByRole('button', { name: 'Preview email', exact: true }).click();
+  const draftPreview = page.locator('iframe[title="Campaign message email preview"]');
+  await draftPreview.waitFor();
+  assert.equal(draftPreviewPayload.subject, 'Your programme flyer');
+  assert.equal(draftPreviewPayload.attachments.find(item => item.filename === 'flyer.png')?.contentType, 'image/png');
+  assert.match(draftPreviewPayload.message, /data-campaign-flyer="ifipp\/marketing-campaigns\/flyer.png"/);
+  assert.match(await draftPreview.getAttribute('srcdoc') ?? '', /alt="flyer.png"/);
+  await page.getByLabel('Email subject').fill('Updated draft subject');
+  await page.getByRole('status').filter({ hasText: 'Content changed. Refresh the preview' }).waitFor();
+  await page.getByRole('button', { name: 'Refresh preview' }).click();
+  assert.equal(draftPreviewPayload.subject, 'Updated draft subject');
+  await page.getByLabel('Email subject').fill('Your programme flyer');
   await page.getByRole('button', { name: 'Preview file: guide.pdf' }).focus();
   await page.keyboard.press('Space');
   await page.locator('iframe[title="PDF preview: guide.pdf"]').waitFor({ state: 'attached' });
@@ -199,7 +216,7 @@ try {
   await page.getByRole('status').filter({ hasText: 'Campaign test queued for personal@example.com' }).waitFor();
   assert.deepEqual(testSendPayload, { email: 'personal@example.com', name: 'Fixture Person' });
   assert.deepEqual(unexpectedPageErrors, []);
-  console.log('Campaign browser flow passed: upload, flyer/PDF/DOCX preview, manual consented contact, campaign save/edit, branded preview, and one-off test recipient.');
+  console.log('Campaign browser flow passed: upload, draft email preview with flyer, preview refresh, PDF/DOCX preview, campaign save/edit, and one-off test recipient.');
 } finally {
   await context.close();
   await browser.close();

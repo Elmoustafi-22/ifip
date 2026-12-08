@@ -46,6 +46,9 @@ interface RichTextEditorProps {
   onPasteImage?: (file: File, position: number) => void;
   onRemoveFlyer?: (publicId: string) => void;
   toolbarAddon?: ReactNode;
+  onPreview?: (html: string) => Promise<string>;
+  previewLabel?: string;
+  previewKey?: string;
 }
 
 function CampaignFlyerView({ node, deleteNode, editor, getPos }: NodeViewProps) {
@@ -76,8 +79,11 @@ function CampaignFlyerView({ node, deleteNode, editor, getPos }: NodeViewProps) 
   </NodeViewWrapper>;
 }
 
-export default function RichTextEditor({ value, onChange, ariaLabel = "Message", onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, ariaLabel = "Message", onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon, onPreview, previewLabel = "Preview email", previewKey = "" }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
+  const [preview, setPreview] = useState<{ source: string; html: string } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
   const onPasteImageRef = useRef(onPasteImage);
   const syncingExternalRef = useRef(false);
@@ -194,6 +200,16 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
 
   const addTable = () => {
     editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  };
+
+  const showPreview = async () => {
+    if (!onPreview) return;
+    const source = `${previewKey}\0${value}`;
+    setPreviewLoading(true);
+    setPreviewError("");
+    try { setPreview({ source, html: await onPreview(value) }); }
+    catch (reason) { setPreviewError(reason instanceof Error ? reason.message : "Could not load the email preview."); }
+    finally { setPreviewLoading(false); }
   };
 
   return (
@@ -372,6 +388,7 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
         </div>
 
         {toolbarAddon}
+        {onPreview && <button type="button" onClick={() => void showPreview()} disabled={previewLoading} aria-controls="rich-text-email-preview" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"><HiOutlineEye className="size-4" aria-hidden="true" />{previewLoading ? "Loading…" : preview ? "Refresh preview" : previewLabel}</button>}
         {/* View Toggle */}
         <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
           <button
@@ -421,6 +438,12 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
           placeholder="Raw HTML / Markdown source..."
         />
       )}
+      {onPreview && (previewLoading || previewError || preview) && <section id="rich-text-email-preview" aria-label="Email preview" className="space-y-2 border-t border-slate-200 p-3">
+        {previewLoading && <p role="status" className="text-sm text-slate-600">Loading email preview…</p>}
+        {previewError && <p role="alert" className="text-sm text-red-700">{previewError}</p>}
+        {preview && preview.source !== `${previewKey}\0${value}` && <p role="status" className="text-sm text-amber-800">Content changed. Refresh the preview to see the latest version.</p>}
+        {preview && preview.source === `${previewKey}\0${value}` && <iframe title={`${ariaLabel} email preview`} sandbox="" srcDoc={preview.html} className="h-[600px] w-full rounded-lg border border-slate-200 bg-white" />}
+      </section>}
     </div>
   );
 }

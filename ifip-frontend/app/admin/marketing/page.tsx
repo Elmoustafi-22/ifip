@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { HiOutlinePaperClip } from "react-icons/hi2";
 import RichTextEditor from "@/components/RichTextEditor";
-import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
+import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingCampaignDraft, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]";
@@ -550,12 +550,13 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <div className="space-y-1 text-sm font-medium"><span className="block">Message</span>
-            <RichTextEditor value={message} onChange={setMessage} ariaLabel="Campaign message" onInsertReady={captureFlyerInserter} onPasteImage={(file, position) => { void addCampaignAttachments([file], position); }} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
+            <RichTextEditor value={message} onChange={setMessage} ariaLabel="Campaign message" onPreview={(html) => previewMarketingCampaignDraft(subject, html, campaignAttachments)} previewKey={`${subject}:${campaignAttachments.map((attachment) => attachment.publicId).join(",")}`} onInsertReady={captureFlyerInserter} onPasteImage={(file, position) => { void addCampaignAttachments([file], position); }} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
               <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label={uploadingAttachment ? "Uploading attachment" : "Attach flyer or document"} disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
                 {uploadingAttachment ? <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-[#12617e]" /> : <HiOutlinePaperClip className="size-4" aria-hidden="true" />} {uploadingAttachment ? "Uploading…" : "Attach"}
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
             </>} />
+            <p className="text-xs font-normal text-[#536a85]">Flyers appear inline in the email and are also attached. Some inboxes hide remote images until the recipient allows them.</p>
           </div>
         </section>
         {!editingCampaignId && <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">

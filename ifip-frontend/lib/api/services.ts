@@ -44,6 +44,8 @@ export const deleteMarketingCampaignAttachment = async (attachment: MarketingCam
 };
 export const previewMarketingCampaign = async (id: string): Promise<string> =>
   (await authClient.get<{ html: string }>(`/admin/marketing-campaigns/${id}/preview`)).data.html;
+export const previewMarketingCampaignDraft = async (subject: string, message: string, attachments: MarketingCampaignAttachment[]): Promise<string> =>
+  (await authClient.post<{ html: string }>("/admin/marketing-campaigns/preview-draft", { subject, message, attachments })).data.html;
 export const sendMarketingCampaignTest = async (id: string, email: string, name = ""): Promise<{ message: string }> =>
   (await authClient.post<{ message: string }>(`/admin/marketing-campaigns/${id}/test-send`, { email, name })).data;
 export interface MarketingCampaignRecipient {
@@ -1935,6 +1937,8 @@ export const adminBroadcastNotification = async (payload: {
   const { data } = await authClient.post<{ message: string }>("/admin/notifications/broadcast", payload);
   return data;
 };
+export const previewAdminAnnouncement = async (title: string, message: string): Promise<string> =>
+  (await authClient.post<{ html: string }>("/admin/notifications/preview", { title, message })).data.html;
 
 export interface BroadcastRecord {
   _id: string;

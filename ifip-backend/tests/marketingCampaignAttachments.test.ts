@@ -133,6 +133,14 @@ test('downloads Cloudinary assets into Outbox attachment bytes once per batch', 
     assert.deepEqual(Array.from(result[0].content as Uint8Array), [0x25, 0x50, 0x44, 0x46, 0x2d]);
 });
 
+test('passes flyer image bytes to the email attachment payload', async () => {
+    const flyer = { publicId: 'ifipp/marketing-campaigns/flyer', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/flyer.png', filename: 'flyer.png', contentType: 'image/png', resourceType: 'image' as const, size: 4 };
+    const result = await downloadMarketingCampaignEmailAttachments([flyer], 'example', async () => new Response(new Uint8Array([1, 2, 3, 4])));
+    assert.equal(result[0].filename, 'flyer.png');
+    assert.equal(result[0].contentType, 'image/png');
+    assert.deepEqual(Array.from(result[0].content as Uint8Array), [1, 2, 3, 4]);
+});
+
 test('refuses a mismatched Cloudinary host, account, folder, or stored file size before sending', async () => {
     const attachment = {
         publicId: 'ifipp/marketing-campaigns/flyer',

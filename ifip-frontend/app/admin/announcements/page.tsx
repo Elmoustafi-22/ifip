@@ -20,6 +20,7 @@ import {
 import {
   getAdminUsers,
   adminBroadcastNotification,
+  previewAdminAnnouncement,
   getAdminBroadcasts,
   AdminUser,
   BroadcastRecord
@@ -409,7 +410,7 @@ export default function AdminAnnouncementsPage() {
               <label id="announcement-message-label" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                 Message Content
               </label>
-              <RichTextEditor value={message} onChange={setMessage} ariaLabel="Announcement message" />
+              <RichTextEditor value={message} onChange={setMessage} ariaLabel="Announcement message" onPreview={(html) => previewAdminAnnouncement(title, html)} previewKey={title} />
             </div>
 
             {/* Link */}

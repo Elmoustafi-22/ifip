@@ -314,6 +314,18 @@ export async function previewMarketingCampaign(req: Request, res: Response) {
     res.json({ html });
 }
 
+export async function previewMarketingCampaignDraft(req: Request, res: Response) {
+    const { subject, message, attachments } = req.body ?? {};
+    if (typeof subject !== 'string' || subject.length > 250 || typeof message !== 'string' || message.length > 100_000) {
+        res.status(400).json({ message: 'Enter a valid campaign subject and message to preview.' }); return;
+    }
+    try {
+        const safeAttachments = validateMarketingCampaignAttachments(attachments, env.CLOUDINARY_CLOUD_NAME);
+        const html = renderMarketingCampaignEmail(subject.trim() || 'Campaign subject', message, 'there', `${env.CLIENT_URL}/unsubscribe?token=preview-only`, safeAttachments);
+        res.json({ html });
+    } catch (reason) { res.status(400).json({ message: reason instanceof Error ? reason.message : 'Unable to preview this campaign.' }); }
+}
+
 export async function sendMarketingCampaignTest(req: Request, res: Response) {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';

@@ -1,6 +1,6 @@
 import { createReminderJob, getReminderJob } from '../controllers/reminderJobController.js';
 import { importMarketingContacts, listMarketingContacts, previewMarketingContacts, removeMarketingContact } from '../controllers/marketingImportController.js';
-import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, queueMarketingCampaignBatch, resumeMarketingCampaign, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment } from '../controllers/marketingCampaignController.js';
+import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, previewMarketingCampaignDraft, queueMarketingCampaignBatch, resumeMarketingCampaign, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment } from '../controllers/marketingCampaignController.js';
 import { Router } from 'express';
 import { approveBankTransfer, attachEmailedTransferProof, downloadTransferReceipt, resendTransferSetup, reviewBankTransfer, uploadTransferReceipt } from '../controllers/bankTransferController.js';
 import { recordHiringOutcome } from '../controllers/hiringOutcomeController.js';
@@ -32,6 +32,7 @@ import {
     deleteModule,
     getAdminUsers,
     broadcastCustomNotification,
+    previewCustomNotification,
     getBroadcasts,
     inviteAdmin,
     resendSetPasswordLink,
@@ -150,6 +151,7 @@ router.get('/marketing-campaigns/:id', getMarketingCampaign);
 router.put('/marketing-campaigns/:id', updateMarketingCampaignContent);
 router.delete('/marketing-campaigns/:id', deleteMarketingCampaign);
 router.get('/marketing-campaigns/:id/preview', previewMarketingCampaign);
+router.post('/marketing-campaigns/preview-draft', previewMarketingCampaignDraft);
   router.post('/marketing-campaigns/:id/test-send', sendMarketingCampaignTest);
 router.get('/marketing-campaigns/:id/recipients', listMarketingCampaignRecipients);
 router.get('/marketing-campaigns/:id/audience', getMarketingCampaignAudience);
@@ -164,6 +166,7 @@ router.patch('/applications/:id/cohort', assignApplicationCohort);
 router.patch('/applications/:id/withdraw', withdrawApplication);
 router.patch('/applications/:id/set-placement-ready', setPlacementReady);
 router.post('/notifications/broadcast', broadcastCustomNotification);
+router.post('/notifications/preview', previewCustomNotification);
 router.get('/notifications/broadcasts', getBroadcasts);
 
 // ── Registration Funnel & Pending Applicants ──────────────────────────

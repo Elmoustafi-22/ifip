@@ -4,8 +4,9 @@ import { chromium } from '@playwright/test';
 const base = 'http://localhost:3110';
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-await context.addInitScript(() => localStorage.setItem('accessToken', 'fixture-admin-token'));
+await context.addInitScript(() => { if (window.top === window) localStorage.setItem('accessToken', 'fixture-admin-token'); });
 let sent;
+let previewed;
 
 try {
   await context.route('**/api/v1/**', async route => {
@@ -18,6 +19,10 @@ try {
     if (path === '/admin/notifications/broadcast' && request.method() === 'POST') {
       sent = JSON.parse(request.postData() ?? '{}');
       return json({ message: 'Notification broadcast queued successfully.' });
+    }
+    if (path === '/admin/notifications/preview' && request.method() === 'POST') {
+      previewed = JSON.parse(request.postData() ?? '{}');
+      return json({ html: `<html><body><h1>${previewed.title}</h1>${previewed.message}</body></html>` });
     }
     return json({});
   });
@@ -38,6 +43,10 @@ try {
   await page.keyboard.type('team');
   assert.match(await editor.innerHTML(), /<strong>team<\/strong>/);
   await page.getByLabel('Announcement Title').fill('Editor fixture');
+  await page.getByRole('button', { name: 'Preview email', exact: true }).click();
+  await page.locator('iframe[title="Announcement message email preview"]').waitFor();
+  assert.equal(previewed.title, 'Editor fixture');
+  assert.match(previewed.message, /<strong>team<\/strong>/);
   await page.getByRole('button', { name: /Individual User/ }).click();
   await page.getByLabel('Recipient Email Address').fill('fixture@example.com');
   await page.getByRole('button', { name: 'Broadcast Announcement' }).click();
@@ -49,7 +58,7 @@ try {
   assert.equal(sent.targetEmail, 'fixture@example.com');
   assert.match(sent.message, /<strong>team<\/strong>/);
   assert.deepEqual(pageErrors, []);
-  console.log('Announcement editor browser flow passed: plain default, manual bold formatting, and formatted broadcast payload.');
+  console.log('Announcement editor browser flow passed: plain default, manual bold formatting, email preview, and formatted broadcast payload.');
 } finally {
   await context.close();
   await browser.close();

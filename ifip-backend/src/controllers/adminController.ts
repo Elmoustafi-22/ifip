@@ -26,7 +26,7 @@ import { notificationEmitter } from '../services/notificationBroadcast.js';
 import { announcementPlainText } from '../utils/announcementMessage.js';
 import { signSetPasswordToken, signApplicantSessionToken } from '../utils/jwt.js';
 import { generateResumeToken } from '../services/tokenService.js';
-import { sendAdminInvitationEmail, sendSetPasswordEmail, sendPendingReminderEmail } from '../services/emailService.js';
+import { renderCustomBroadcastEmail, sendAdminInvitationEmail, sendSetPasswordEmail, sendPendingReminderEmail } from '../services/emailService.js';
 import { logAction, logRawAction } from '../utils/auditLogger.js';
 import { executeApplicationSubmission } from './applicantController.js';
 import { getActiveRegistrationCohort, verifyPaystackPaymentForAdmin } from './paymentController.js';
@@ -953,6 +953,14 @@ export const broadcastCustomNotification = async (req: Request, res: Response) =
         console.error('Broadcast notification error:', e);
         res.status(500).json({ message: 'Error broadcasting notification.', error: e.message });
     }
+};
+
+export const previewCustomNotification = (req: Request, res: Response) => {
+    const { title, message } = req.body ?? {};
+    if (typeof title !== 'string' || title.length > 250 || typeof message !== 'string' || message.length > 100_000) {
+        res.status(400).json({ message: 'Enter a valid announcement title and message to preview.' }); return;
+    }
+    res.json({ html: renderCustomBroadcastEmail(title.trim() || 'Announcement title', message) });
 };
 
 export const getBroadcasts = async (req: Request, res: Response) => {
