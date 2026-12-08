@@ -3,6 +3,7 @@
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Node, mergeAttributes } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
@@ -18,6 +19,7 @@ import {
   HiOutlineArrowUturnLeft,
   HiOutlineArrowUturnRight,
   HiOutlineCodeBracket,
+  HiOutlineTrash,
   HiOutlineEye
 } from "react-icons/hi2";
 import {
@@ -42,17 +44,18 @@ interface RichTextEditorProps {
   toolbarAddon?: ReactNode;
 }
 
-function CampaignFlyerView({ node, deleteNode, extension }: NodeViewProps) {
-  const { src, alt, publicId } = node.attrs as { src: string; alt: string; publicId: string };
-  return <NodeViewWrapper className="my-4 rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
-    <img src={src} alt={alt} className="mx-auto max-h-[420px] max-w-full rounded object-contain" />
-    <button type="button" onClick={() => { extension.options.onRemoveFlyer?.(publicId); deleteNode(); }} className="mt-2 min-h-9 rounded border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700">Remove flyer</button>
+function CampaignFlyerView({ node, deleteNode }: NodeViewProps) {
+  const { src, alt } = node.attrs as { src: string; alt: string };
+  return <NodeViewWrapper className="group relative my-4 mx-auto w-fit max-w-full">
+    <img src={src} alt={alt} tabIndex={0} onClick={(event) => event.currentTarget.focus()} onKeyDown={(event) => { if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); event.stopPropagation(); deleteNode(); } }} className="block max-h-[420px] max-w-full object-contain focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
+    <button type="button" title={`Delete ${alt}`} aria-label={`Delete ${alt}`} onClick={(event) => { event.stopPropagation(); deleteNode(); }} className="absolute right-2 top-2 inline-flex size-9 items-center justify-center rounded-full bg-white text-red-800 shadow-md ring-1 ring-black/10 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineTrash className="size-4" aria-hidden="true" /></button>
   </NodeViewWrapper>;
 }
 
 export default function RichTextEditor({ value, onChange, onInsertReady, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
+  const syncingExternalRef = useRef(false);
   useEffect(() => { onRemoveFlyerRef.current = onRemoveFlyer; }, [onRemoveFlyer]);
 
   const editor = useEditor({
@@ -75,6 +78,14 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
           return ["img", mergeAttributes(imageAttributes, { "data-campaign-flyer": publicId })];
         },
         addNodeView() { return ReactNodeViewRenderer(CampaignFlyerView); },
+        addKeyboardShortcuts() {
+          const removeSelectedFlyer = () => {
+            const { selection } = this.editor.state;
+            if (!(selection instanceof NodeSelection) || selection.node.type.name !== "campaignFlyer") return false;
+            return this.editor.commands.deleteRange({ from: selection.from, to: selection.to });
+          };
+          return { Backspace: removeSelectedFlyer, Delete: removeSelectedFlyer };
+        },
       }),
       Table.configure({
         resizable: true,
@@ -94,7 +105,13 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
           "min-h-[260px] max-h-[500px] overflow-y-auto px-4 py-3 focus:outline-none text-slate-800 text-sm leading-relaxed prose prose-slate max-w-none font-sans",
       },
     },
-    onUpdate: ({ editor }) => {
+    onUpdate: ({ editor, transaction }) => {
+      if (syncingExternalRef.current) return;
+      const before = new Set<string>();
+      const after = new Set<string>();
+      transaction.before.descendants((node) => { if (node.type.name === "campaignFlyer" && node.attrs.publicId) before.add(node.attrs.publicId as string); });
+      editor.state.doc.descendants((node) => { if (node.type.name === "campaignFlyer" && node.attrs.publicId) after.add(node.attrs.publicId as string); });
+      for (const id of before) if (!after.has(id)) onRemoveFlyerRef.current?.(id);
       const html = editor.getHTML();
       onChange(html);
     },
@@ -104,7 +121,9 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
   useEffect(() => {
     if (editor && value !== editor.getHTML()) {
       if (!editor.isFocused) {
+        syncingExternalRef.current = true;
         editor.commands.setContent(value);
+        syncingExternalRef.current = false;
       }
     }
   }, [value, editor]);

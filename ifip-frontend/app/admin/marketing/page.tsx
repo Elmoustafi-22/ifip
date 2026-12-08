@@ -249,7 +249,11 @@ export default function MarketingCampaignsPage() {
 
   const removeInlineFlyer = (publicId: string) => {
     const attachment = campaignAttachments.find((item) => item.publicId === publicId);
-    if (attachment) void removeCampaignAttachment(attachment);
+    if (!attachment) return;
+    setCampaignAttachments((current) => current.filter((item) => item.publicId !== publicId));
+    if (!editingCampaignId || !editingOriginalAttachmentIds.includes(publicId)) {
+      void deleteMarketingCampaignAttachment(attachment).catch(() => setError(`The flyer was removed from the editor, but ${attachment.filename} could not be removed from storage. Try again later.`));
+    }
   };
   const sendNextBatch = async (campaign: MarketingCampaign) => {
     setBusyId(campaign.id); setError(""); setNotice("");
@@ -529,7 +533,6 @@ export default function MarketingCampaignsPage() {
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
             </>} />
-            <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Flyers appear where inserted. Remove a flyer from the image preview in the editor.</span>
           </label>
         </section>
         {!editingCampaignId && <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">

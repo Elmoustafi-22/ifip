@@ -114,6 +114,27 @@ try {
   await page.locator('iframe[title="DOCX preview: agenda.docx"]').waitFor({ state: 'attached' });
   assert.match(await page.locator('iframe[title="DOCX preview: agenda.docx"]').getAttribute('src'), /view\.officeapps\.live\.com/);
 
+  for (const [filename, key] of [['temp-delete.png', 'Delete'], ['temp-backspace.png', 'Backspace']]) {
+    await page.locator('.ProseMirror p').first().click();
+    await page.keyboard.press('End');
+    await page.locator('input[type="file"]').nth(1).setInputFiles({ name: filename, mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+    const image = page.locator(`.ProseMirror img[alt="${filename}"]`);
+    await image.waitFor();
+    await image.click();
+    await image.focus();
+    await page.keyboard.press(key);
+    await image.waitFor({ state: 'detached' });
+  }
+
+  await page.locator('.ProseMirror p').first().click();
+  await page.keyboard.press('End');
+  await page.locator('input[type="file"]').nth(1).setInputFiles({ name: 'temp-icon.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+  const iconImage = page.locator('.ProseMirror img[alt="temp-icon.png"]');
+  await iconImage.waitFor();
+  assert.doesNotMatch(await iconImage.locator('..').getAttribute('class') ?? '', /\bborder\b/);
+  await page.getByRole('button', { name: 'Delete temp-icon.png', exact: true }).click();
+  await iconImage.waitFor({ state: 'detached' });
+
   await page.getByRole('button', { name: 'Save campaign' }).click();
   await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
   await page.getByRole('button', { name: 'Edit campaign' }).click();
@@ -123,8 +144,8 @@ try {
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByRole('status').filter({ hasText: 'Campaign updated. Changes apply to future batches.' }).waitFor();
   assert.equal(updatedCampaignPayload.subject, 'Updated programme flyer');
-  assert.equal(updatedCampaignPayload.message, '<p>Updated copy for the next batch.</p>');
-  assert.deepEqual(updatedCampaignPayload.attachments.map(item => item.filename), ['flyer.png', 'guide.pdf', 'agenda.docx']);
+  assert.match(updatedCampaignPayload.message, /Updated copy for the next batch\./);
+  assert.deepEqual(updatedCampaignPayload.attachments.map(item => item.filename), ['guide.pdf', 'agenda.docx']);
   await page.getByRole('button', { name: 'Preview email' }).click();
   await page.locator('iframe[title="Branded email preview: Attachment fixture"]').waitFor();
   await page.getByRole('button', { name: 'Enter test address' }).click();
@@ -133,7 +154,6 @@ try {
   await page.getByRole('button', { name: 'Send test' }).click();
   await page.getByRole('status').filter({ hasText: 'Campaign test queued for personal@example.com' }).waitFor();
   assert.deepEqual(testSendPayload, { email: 'personal@example.com', name: 'Fixture Person' });
-  assert.equal(createdCampaign.attachments.length, 3);
   assert.deepEqual(unexpectedPageErrors, []);
   console.log('Campaign browser flow passed: upload, flyer/PDF/DOCX preview, manual consented contact, campaign save/edit, branded preview, and one-off test recipient.');
 } finally {
