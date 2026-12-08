@@ -1,5 +1,10 @@
 # IFIP modernization progress
 
+## Email sender identity
+
+- Changed the OutboxStack display name used by campaign and admissions emails from “IFIP Admissions” to “IFIP Team” on 8 December 2026. The sender address and branded email body are unchanged. Gmail's sender avatar is controlled by the sender account or domain BIMI setup, outside the email HTML and current dashboard controls; no external account or DNS setting was changed.
+- Verification: backend TypeScript and `git diff --check` passed. Provider acceptance and Gmail rendering remain unverified; no email was sent.
+
 ## Campaign flyers and document attachments
 
 - Implemented the user-authorized MKT-03 slice on 7 December 2026. Admins can add JPG, PNG, GIF, WebP, PDF and DOCX files to campaign drafts. An admin-only upload endpoint checks MIME type and file signatures, enforces an 8 MB per-file limit, and stores assets in the existing Cloudinary account under a marketing-campaign folder (PDFs as image assets; DOCX as raw). Campaigns store attachment metadata; unreferenced uploads can be removed, and deleting a campaign cleans up unreferenced assets after the existing active-send guard.

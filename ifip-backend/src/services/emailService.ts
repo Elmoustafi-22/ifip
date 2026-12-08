@@ -9,7 +9,7 @@ const outbox = new Outbox({ apiKey: env.OUTBOX_API_KEY });
 
 export const EMAIL_SENDERS = {
     DEFAULT: 'Islamic Finance Internship Program',
-    ADMISSIONS: 'IFIP Admissions',
+    ADMISSIONS: 'IFIP Team',
     ACADEMIC: 'IFIP Academic Team',
     PARTNER: 'IFIP Partner Network',
     PLACEMENT: 'IFIP Placement Office',
