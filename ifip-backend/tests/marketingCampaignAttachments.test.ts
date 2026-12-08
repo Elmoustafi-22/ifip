@@ -21,8 +21,13 @@ test('rejects unsupported extensions, mismatched MIME types, and forged file sig
 
 test('rejects empty or oversized uploads and strips path components from names', () => {
     assert.throws(() => inspectMarketingCampaignUpload(file('empty.png', 'image/png', [])));
-    assert.throws(() => inspectMarketingCampaignUpload({ ...file('large.pdf', 'application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]), size: 8 * 1024 * 1024 + 1 }));
+    assert.throws(() => inspectMarketingCampaignUpload({ ...file('large.pdf', 'application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]), size: 5 * 1024 * 1024 + 1 }), /5 MB/);
     assert.equal(inspectMarketingCampaignUpload(file('C:\\temp\\flyer.png', 'image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).filename, 'flyer.png');
+});
+
+test('rejects campaign attachment sets above the 5 MB combined cap', () => {
+    const attachment = { publicId: 'ifipp/marketing-campaigns/flyer', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/flyer.png', filename: 'flyer.png', contentType: 'image/png', resourceType: 'image' as const, size: 3 * 1024 * 1024 };
+    assert.throws(() => validateMarketingCampaignAttachments([attachment, { ...attachment, publicId: `${attachment.publicId}-2`, size: 3 * 1024 * 1024 }], 'example'), /5 MB/);
 });
 
 test('validates campaign metadata, Cloudinary origin, allowed folder, count, and aggregate size', () => {
@@ -52,13 +57,21 @@ test('renders flyer images and document links in the campaign email preview', ()
     assert.match(html, /href="https:\/\/res\.cloudinary\.com\/example\/raw\/upload[^\"]*agenda\.docx"[^>]*>agenda\.docx/);
 });
 
+test('preserves rich message formatting while removing unsafe markup and attributes', () => {
+    const html = renderMarketingCampaignEmail('Update', '<h2>Important</h2><p><strong>Bold</strong> and <em>clear</em><img src=x onerror="alert(1)"></p><script>alert(2)</script>', '', '', []);
+    assert.match(html, /<h2 style=/);
+    assert.match(html, /<strong>Bold<\/strong>/);
+    assert.match(html, /<em>clear<\/em>/);
+    assert.doesNotMatch(html, /src=x|onerror|<script|alert\(2\)/);
+});
+
 test('places flyer images at their message markers and leaves unplaced flyers at the end', () => {
     const placed = { publicId: 'ifipp/marketing-campaigns/placed', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/placed.png', filename: 'placed.png', contentType: 'image/png', resourceType: 'image' as const, size: 10 };
     const unplaced = { ...placed, publicId: 'ifipp/marketing-campaigns/unplaced', url: 'https://res.cloudinary.com/example/image/upload/v1/ifipp/marketing-campaigns/unplaced.png', filename: 'unplaced.png' };
     const html = renderMarketingCampaignEmail('Update', `Before\n\n{{flyer:${placed.publicId}}}\n\nAfter <script>`, '', '', [placed, unplaced]);
     const beforeIndex = html.indexOf('Before');
     const placedIndex = html.indexOf(`src="${placed.url}"`);
-    const afterIndex = html.indexOf('After &lt;script&gt;');
+    const afterIndex = html.indexOf('After ');
     const unplacedIndex = html.indexOf(`src="${unplaced.url}"`);
     assert.ok(beforeIndex < placedIndex && placedIndex < afterIndex);
     assert.ok(afterIndex < unplacedIndex);

@@ -52,7 +52,7 @@ export async function uploadMarketingCampaignAttachment(req: Request, res: Respo
     catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'This attachment is not supported.' }); return; }
     try {
         const result = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('Cloud storage upload timed out. Please try again.')), 30_000);
+            const timer = setTimeout(() => reject(new Error('Image storage upload timed out after 30 seconds. Check storage configuration or retry.')), 30_000);
             const stream = cloudinary.uploader.upload_stream(
                 { resource_type: inspected.resourceType, folder: 'ifipp/marketing-campaigns', use_filename: true, unique_filename: true },
                 (error, uploaded) => {

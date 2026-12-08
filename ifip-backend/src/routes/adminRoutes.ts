@@ -189,10 +189,10 @@ const handleUpload = (fieldName: string) => {
 };
 
 const marketingCsvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
-const marketingAttachmentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+const marketingAttachmentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 const handleMarketingAttachmentUpload = (req: any, res: any, next: any) => {
     marketingAttachmentUpload.single('file')(req, res, (err: any) => {
-        if (err instanceof multer.MulterError) return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Each attachment must be 8 MB or smaller.' : `Attachment upload error: ${err.message}` });
+        if (err instanceof multer.MulterError) return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Each attachment must be 5 MB or smaller.' : `Attachment upload error: ${err.message}` });
         if (err) return res.status(400).json({ message: err.message || 'Attachment upload failed.' });
         next();
     });

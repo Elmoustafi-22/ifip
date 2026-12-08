@@ -1,7 +1,7 @@
 import type { Attachment } from '@getoutbox/sdk';
 
-export const MAX_MARKETING_ATTACHMENT_BYTES = 8 * 1024 * 1024;
-export const MAX_MARKETING_CAMPAIGN_ATTACHMENT_BYTES = 7 * 1024 * 1024;
+export const MAX_MARKETING_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_MARKETING_CAMPAIGN_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_MARKETING_CAMPAIGN_ATTACHMENTS = 10;
 
 export interface MarketingCampaignAttachment {
@@ -28,7 +28,7 @@ export function inspectMarketingCampaignUpload(file: { originalname: string; mim
     const extension = filename.slice(filename.lastIndexOf('.')).toLowerCase();
     const supported = supportedTypes[extension];
     if (!supported) throw new Error('Choose a flyer image (JPG, PNG, GIF, or WebP), PDF, or DOCX file.');
-    if (file.size <= 0 || file.size > MAX_MARKETING_ATTACHMENT_BYTES) throw new Error('Each attachment must be 8 MB or smaller.');
+    if (file.size <= 0 || file.size > MAX_MARKETING_ATTACHMENT_BYTES) throw new Error('Each attachment must be 5 MB or smaller.');
     if (file.mimetype !== supported.contentType && file.mimetype !== 'application/octet-stream') throw new Error('The file type does not match its extension. Choose a supported image, PDF, or DOCX file.');
 
     const bytes = file.buffer;
@@ -49,7 +49,7 @@ export function validateMarketingCampaignAttachments(value: unknown, cloudName: 
     if (!Array.isArray(value) || value.length > MAX_MARKETING_CAMPAIGN_ATTACHMENTS) throw new Error('A campaign can include up to 10 attachments.');
     const attachments = value as MarketingCampaignAttachment[];
     const totalSize = attachments.reduce((sum, attachment) => sum + (Number.isSafeInteger(attachment?.size) ? attachment.size : 0), 0);
-    if (totalSize > MAX_MARKETING_CAMPAIGN_ATTACHMENT_BYTES) throw new Error('Campaign attachments must total 7 MB or less.');
+    if (totalSize > MAX_MARKETING_CAMPAIGN_ATTACHMENT_BYTES) throw new Error('All campaign attachments together must total 5 MB or less.');
     const seen = new Set<string>();
     for (const attachment of attachments) {
         const extension = typeof attachment?.filename === 'string' ? attachment.filename.slice(attachment.filename.lastIndexOf('.')).toLowerCase() : '';

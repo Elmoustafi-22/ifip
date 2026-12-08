@@ -635,3 +635,9 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 - Added an authenticated content update route guarded to Draft and Ready campaigns, with an updated-at check to reject concurrent edits or a send starting during the save. Edits update campaign name, subject, message, attachments/flyer placement, and batch size; the audience snapshot stays intact. Removed saved attachments are cleaned up only after a successful update.
 - Admins can open a saved Draft or Ready campaign in the composer. The UI keeps recipient controls separate and clarifies that saved changes affect future batches only.
 - `node --import tsx --test tests/marketingCampaignAttachments.test.ts` passed all 11 tests. Backend and frontend build TypeScript checks, scoped frontend ESLint, and `git diff --check` passed. The browser fixture passed the campaign create/edit/save/preview/test-send flow with intercepted APIs. Live database and email provider checks remain open.
+
+### Campaign rich text and upload limit
+
+- Connected the campaign composer to the existing rich text editor and render a safe allowlist of headings, emphasis, lists, quotes, code, and tables in preview and outgoing email. Unsafe tags and attributes are removed. Flyer markers work in the editor at the top or current cursor position.
+- Reduced both the per-file and combined campaign attachment limit to 5 MB. Oversized selections identify the filename and limit; upload failures show the server or connection error with the filename. Upload requests now allow up to 60 seconds for the server/storage handoff.
+- Backend campaign attachment tests, backend/frontend build TypeScript, targeted frontend ESLint, and the browser fixture for upload, edit, preview and test send passed. Live Cloudinary upload remains unverified.

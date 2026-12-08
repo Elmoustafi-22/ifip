@@ -19,7 +19,8 @@ export default function MarketingCampaignsPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const messageInputRef = useRef<HTMLTextAreaElement>(null);
+  const flyerInsertRef = useRef<((value: string, atTop: boolean) => void) | null>(null);
+  const captureFlyerInserter = useCallback((insert: (value: string, atTop: boolean) => void) => { flyerInsertRef.current = insert; }, []);
   const [campaignAttachments, setCampaignAttachments] = useState<MarketingCampaignAttachment[]>([]);
   const [editingCampaignId, setEditingCampaignId] = useState("");
   const [editingOriginalAttachmentIds, setEditingOriginalAttachmentIds] = useState<string[]>([]);
@@ -152,18 +153,27 @@ export default function MarketingCampaignsPage() {
     const existingSize = campaignAttachments.reduce((sum, attachment) => sum + attachment.size, 0);
     if (campaignAttachments.length + files.length > 10) { setError("A campaign can include up to 10 attachments."); return; }
     if (files.some((file) => !supported.has(file.name.split(".").pop()?.toLowerCase() ?? ""))) { setError("Choose flyer images (JPG, PNG, GIF, or WebP), PDF, or DOCX files."); return; }
-    if (existingSize + files.reduce((sum, file) => sum + file.size, 0) > 7 * 1024 * 1024 || files.some((file) => file.size <= 0 || file.size > 8 * 1024 * 1024)) {
-      setError("Each attachment must be 8 MB or smaller, and all campaign attachments must total 7 MB or less."); return;
+    if (files.some((file) => file.size <= 0 || file.size > 5 * 1024 * 1024)) {
+      const oversized = files.find((file) => file.size > 5 * 1024 * 1024)!;
+      setError(`${oversized.name} is over the 5 MB per-file limit. Choose a smaller file.`); return;
+    }
+    if (existingSize + files.reduce((sum, file) => sum + file.size, 0) > 5 * 1024 * 1024) {
+      setError("All campaign attachments together must total 5 MB or less. Remove a file or choose smaller files."); return;
     }
     setUploadingAttachment(true);
     try {
       for (const file of files) {
-        const attachment = await uploadMarketingCampaignAttachment(file);
-        setCampaignAttachments((current) => [...current, attachment]);
-        setAttachmentPreviewId(attachment.publicId);
+        try {
+          const attachment = await uploadMarketingCampaignAttachment(file);
+          setCampaignAttachments((current) => [...current, attachment]);
+          setAttachmentPreviewId(attachment.publicId);
+        } catch (reason) {
+          const detail = reason instanceof Error ? reason.message : "The server rejected the upload.";
+          throw new Error(`Could not upload ${file.name}: ${detail}`);
+        }
       }
       setNotice(`${files.length} attachment${files.length === 1 ? "" : "s"} uploaded. Flyer images will appear in the email; PDF and DOCX files will be attached.`);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to upload the campaign attachment."); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Attachment upload failed. Check your connection and try again."); }
     finally { setUploadingAttachment(false); }
   };
   const removeCampaignAttachment = async (attachment: MarketingCampaignAttachment) => {
@@ -194,19 +204,8 @@ export default function MarketingCampaignsPage() {
   };
 
   const insertFlyer = (attachment: MarketingCampaignAttachment, position: "top" | "cursor") => {
-    const textarea = messageInputRef.current;
-    if (!textarea) return;
-    const start = position === "top" ? 0 : textarea.selectionStart;
-    const end = position === "top" ? 0 : textarea.selectionEnd;
     const marker = `{{flyer:${attachment.publicId}}}`;
-    const insertion = position === "top" ? `${marker}\n\n` : `${start > 0 && message[start - 1] !== "\n" ? "\n\n" : ""}${marker}\n\n`;
-    const next = `${message.slice(0, start)}${insertion}${message.slice(end)}`;
-    setMessage(next);
-    requestAnimationFrame(() => {
-      textarea.focus();
-      const cursor = start + insertion.length;
-      textarea.setSelectionRange(cursor, cursor);
-    });
+    flyerInsertRef.current?.(marker, position === "top");
   };
   const sendNextBatch = async (campaign: MarketingCampaign) => {
     setBusyId(campaign.id); setError(""); setNotice("");
@@ -480,7 +479,7 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <RichTextEditor value={message} onChange={setMessage} placeholder="Write your campaign email…" />
+            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} placeholder="Write your campaign email…" />
             {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
           </label>
         </section>
@@ -503,7 +502,7 @@ export default function MarketingCampaignsPage() {
         </label>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8e0e8] bg-white p-3 text-sm leading-relaxed text-[#34445d]">
           <input type="checkbox" checked={excludeRegistered} onChange={(event) => setExcludeRegistered(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-          <span><strong>Exclude learners.</strong> Applicants still in progress stay eligible.</span>
+          <span><strong>Exclude paid full learners.</strong> Applicants still in progress stay eligible.</span>
         </label>
         {audienceMode === "selected" && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
           <div>
@@ -567,7 +566,7 @@ export default function MarketingCampaignsPage() {
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3 sm:p-4">
           <div>
             <h3 id="campaign-attachments-heading" className="text-sm font-semibold text-[#101f3f]">Attachments</h3>
-            <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Add flyer images, PDFs, or DOCX. Images appear in the email; all files are attached. Up to 10 files, 7 MB total.</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Add flyer images, PDFs, or DOCX. Each file and all files together: up to 5 MB.</p>
           </div>
           <label className="block space-y-1 text-sm font-medium">Choose files
             <input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className={`block min-h-11 w-full rounded-lg border border-[#aebdd0] bg-white px-3 py-2 text-sm font-normal file:me-3 file:rounded-md file:border-0 file:bg-[#eef4fa] file:px-3 file:py-1 ${focus}`} />

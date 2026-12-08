@@ -93,7 +93,7 @@ try {
   await page.getByLabel(/Consent confirmed/).check();
   await page.getByLabel('Campaign name').fill('Attachment fixture');
   await page.getByLabel('Email subject').fill('Your programme flyer');
-  await page.getByLabel('Message').fill('Please review the attached programme materials.');
+  await page.locator('.ProseMirror').fill('Please review the attached programme materials.');
   await page.getByLabel('Batch size').fill('10');
   await page.locator('input[type="file"]').nth(1).setInputFiles([
     { name: 'flyer.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
@@ -121,11 +121,11 @@ try {
   await page.getByRole('button', { name: 'Edit campaign' }).click();
   await page.getByRole('heading', { name: 'Edit campaign' }).waitFor();
   await page.getByLabel('Email subject').fill('Updated programme flyer');
-  await page.getByLabel('Message').fill('Updated copy for the next batch.');
+  await page.locator('.ProseMirror').fill('Updated copy for the next batch.');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByRole('status').filter({ hasText: 'Campaign updated. Changes apply to future batches.' }).waitFor();
   assert.equal(updatedCampaignPayload.subject, 'Updated programme flyer');
-  assert.equal(updatedCampaignPayload.message, 'Updated copy for the next batch.');
+  assert.equal(updatedCampaignPayload.message, '<p>Updated copy for the next batch.</p>');
   assert.deepEqual(updatedCampaignPayload.attachments.map(item => item.filename), ['flyer.png', 'guide.pdf', 'agenda.docx']);
   await page.getByRole('button', { name: 'Preview email' }).click();
   await page.locator('iframe[title="Branded email preview: Attachment fixture"]').waitFor();

@@ -37,7 +37,7 @@ export const updateMarketingCampaignContent = async (id: string, payload: { name
 export const uploadMarketingCampaignAttachment = async (file: File): Promise<MarketingCampaignAttachment> => {
   const formData = new FormData();
   formData.append("file", file);
-  return (await authClient.post<{ attachment: MarketingCampaignAttachment }>("/admin/marketing-campaign-attachments", formData)).data.attachment;
+  return (await authClient.post<{ attachment: MarketingCampaignAttachment }>("/admin/marketing-campaign-attachments", formData, { timeout: 60000 })).data.attachment;
 };
 export const deleteMarketingCampaignAttachment = async (attachment: MarketingCampaignAttachment): Promise<void> => {
   await authClient.delete("/admin/marketing-campaign-attachments", { data: { publicId: attachment.publicId, resourceType: attachment.resourceType } });

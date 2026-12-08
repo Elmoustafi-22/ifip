@@ -34,9 +34,10 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
+  onInsertReady?: (insert: (value: string, atTop: boolean) => void) => void;
 }
 
-export default function RichTextEditor({ value, onChange, placeholder }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, placeholder, onInsertReady }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
 
   const editor = useEditor({
@@ -73,12 +74,19 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
   // Sync external value changes if not focused
   useEffect(() => {
     if (editor && value !== editor.getHTML()) {
-      // Check if value is markdown or plain text, or empty
-      if (editor.getText() === "" && value) {
+      if (!editor.isFocused) {
         editor.commands.setContent(value);
       }
     }
   }, [value, editor]);
+
+  useEffect(() => {
+    if (!editor || !onInsertReady) return;
+    onInsertReady((content, atTop) => {
+      if (atTop) editor.chain().focus().setTextSelection(1).insertContent(content).run();
+      else editor.chain().focus().insertContent(content).run();
+    });
+  }, [editor, onInsertReady]);
 
   if (!editor) {
     return (
