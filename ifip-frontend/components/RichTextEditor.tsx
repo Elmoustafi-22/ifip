@@ -7,6 +7,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import {
   HiOutlineBold,
   HiOutlineItalic,
@@ -35,9 +36,10 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   placeholder?: string;
   onInsertReady?: (insert: (value: string, atTop: boolean) => void) => void;
+  toolbarAddon?: ReactNode;
 }
 
-export default function RichTextEditor({ value, onChange, placeholder, onInsertReady }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, onInsertReady, toolbarAddon }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
 
   const editor = useEditor({
@@ -276,6 +278,7 @@ export default function RichTextEditor({ value, onChange, placeholder, onInsertR
           </button>
         </div>
 
+        {toolbarAddon}
         {/* View Toggle */}
         <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
           <button

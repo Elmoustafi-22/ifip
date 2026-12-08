@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { HiOutlinePaperClip } from "react-icons/hi2";
 import RichTextEditor from "@/components/RichTextEditor";
 import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
@@ -25,6 +26,7 @@ export default function MarketingCampaignsPage() {
   const [editingCampaignId, setEditingCampaignId] = useState("");
   const [editingOriginalAttachmentIds, setEditingOriginalAttachmentIds] = useState<string[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const [attachmentPreviewId, setAttachmentPreviewId] = useState("");
   const [batchSize, setBatchSize] = useState("");
   const [audienceMode, setAudienceMode] = useState<"" | "selected" | "all_subscribed">("");
@@ -479,7 +481,12 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} placeholder="Write your campaign email…" />
+            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} toolbarAddon={<>
+              <button type="button" title="Attach flyer or document (5 MB max)" aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
+                <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
+              </button>
+              <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
+            </>} />
             {campaignAttachments.some((attachment) => attachment.contentType.startsWith("image/")) && <span className="block text-xs font-normal leading-relaxed text-[#536a85]">Place each flyer at the top or where your cursor is. Any flyer left unplaced appears after the message.</span>}
           </label>
         </section>
@@ -563,14 +570,11 @@ export default function MarketingCampaignsPage() {
         </div>}
         {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>All subscribed contacts</strong>{excludeRegistered ? ", except paid full learners" : ""}. You can review recipients before sending.</p>}
         </section>}
-        <section aria-labelledby="campaign-attachments-heading" className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3 sm:p-4">
+        <section aria-labelledby="campaign-attachments-heading" className="space-y-3">
           <div>
-            <h3 id="campaign-attachments-heading" className="text-sm font-semibold text-[#101f3f]">Attachments</h3>
-            <p className="mt-1 text-xs leading-relaxed text-[#536a85]">Add flyer images, PDFs, or DOCX. Each file and all files together: up to 5 MB.</p>
+            <h3 id="campaign-attachments-heading" className="sr-only">Attachments</h3>
+            <p className="text-xs leading-relaxed text-[#536a85]">JPG, PNG, GIF, WebP, PDF, or DOCX. Each file and all files together: up to 5 MB.</p>
           </div>
-          <label className="block space-y-1 text-sm font-medium">Choose files
-            <input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className={`block min-h-11 w-full rounded-lg border border-[#aebdd0] bg-white px-3 py-2 text-sm font-normal file:me-3 file:rounded-md file:border-0 file:bg-[#eef4fa] file:px-3 file:py-1 ${focus}`} />
-          </label>
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Uploading campaign attachment…" : ""}</p>
           {campaignAttachments.length > 0 && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign attachments">
             {campaignAttachments.map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
