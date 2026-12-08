@@ -39,7 +39,8 @@ interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
   placeholder?: string;
-  onInsertReady?: (insert: (attachment: { publicId: string; url: string; filename: string }) => void) => void;
+  onInsertReady?: (insert: (attachment: { publicId: string; url: string; filename: string }, position?: number) => void) => void;
+  onPasteImage?: (file: File, position: number) => void;
   onRemoveFlyer?: (publicId: string) => void;
   toolbarAddon?: ReactNode;
 }
@@ -52,11 +53,13 @@ function CampaignFlyerView({ node, deleteNode }: NodeViewProps) {
   </NodeViewWrapper>;
 }
 
-export default function RichTextEditor({ value, onChange, onInsertReady, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
+  const onPasteImageRef = useRef(onPasteImage);
   const syncingExternalRef = useRef(false);
   useEffect(() => { onRemoveFlyerRef.current = onRemoveFlyer; }, [onRemoveFlyer]);
+  useEffect(() => { onPasteImageRef.current = onPasteImage; }, [onPasteImage]);
 
   const editor = useEditor({
     extensions: [
@@ -70,7 +73,6 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
         group: "block",
         atom: true,
         selectable: true,
-        addOptions() { return { onRemoveFlyer: (publicId: string) => onRemoveFlyerRef.current?.(publicId) }; },
         addAttributes() { return { publicId: { default: null }, src: { default: null }, alt: { default: "Flyer" } }; },
         parseHTML() { return [{ tag: "img[data-campaign-flyer]", getAttrs: (element) => ({ publicId: (element as HTMLElement).getAttribute("data-campaign-flyer"), src: (element as HTMLImageElement).getAttribute("src"), alt: (element as HTMLImageElement).getAttribute("alt") }) }]; },
         renderHTML({ HTMLAttributes }) {
@@ -100,6 +102,19 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
     content: value || "",
     immediatelyRender: false,
     editorProps: {
+      handlePaste: (view, event) => {
+        const image = Array.from(event.clipboardData?.items ?? [])
+          .find((item) => item.kind === "file" && /^(image\/png|image\/jpeg|image\/gif|image\/webp)$/.test(item.type))
+          ?.getAsFile();
+        if (!image || !onPasteImageRef.current) return false;
+        event.preventDefault();
+        const extension = image.type === "image/jpeg" ? "jpg" : image.type.split("/")[1];
+        const filename = image.name && /\.(jpe?g|png|gif|webp)$/i.test(image.name) ? image.name : `pasted-image-${Date.now()}.${extension}`;
+        const position = view.state.selection instanceof NodeSelection && view.state.selection.node.type.name === "campaignFlyer"
+          ? view.state.selection.to : view.state.selection.from;
+        onPasteImageRef.current(new File([image], filename, { type: image.type }), position);
+        return true;
+      },
       attributes: {
         class:
           "min-h-[260px] max-h-[500px] overflow-y-auto px-4 py-3 focus:outline-none text-slate-800 text-sm leading-relaxed prose prose-slate max-w-none font-sans",
@@ -130,8 +145,15 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onRemov
 
   useEffect(() => {
     if (!editor || !onInsertReady) return;
-    onInsertReady((attachment) => {
-      editor.chain().focus().insertContent({ type: "campaignFlyer", attrs: { publicId: attachment.publicId, src: attachment.url, alt: attachment.filename } }).run();
+    onInsertReady((attachment, pastePosition) => {
+      const selection = editor.state.selection;
+      const position = pastePosition ?? (selection instanceof NodeSelection && selection.node.type.name === "campaignFlyer" ? selection.to : selection.from);
+      const content = [
+        { type: "campaignFlyer", attrs: { publicId: attachment.publicId, src: attachment.url, alt: attachment.filename } },
+        { type: "paragraph" },
+      ];
+      if (position <= 1) content.unshift({ type: "paragraph" });
+      editor.chain().focus().insertContentAt(position, content).run();
     });
   }, [editor, onInsertReady]);
 

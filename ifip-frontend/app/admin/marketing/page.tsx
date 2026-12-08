@@ -56,8 +56,8 @@ export default function MarketingCampaignsPage() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const flyerInsertRef = useRef<((attachment: { publicId: string; url: string; filename: string }) => void) | null>(null);
-  const captureFlyerInserter = useCallback((insert: (attachment: { publicId: string; url: string; filename: string }) => void) => { flyerInsertRef.current = insert; }, []);
+  const flyerInsertRef = useRef<((attachment: { publicId: string; url: string; filename: string }, position?: number) => void) | null>(null);
+  const captureFlyerInserter = useCallback((insert: (attachment: { publicId: string; url: string; filename: string }, position?: number) => void) => { flyerInsertRef.current = insert; }, []);
   const [campaignAttachments, setCampaignAttachments] = useState<MarketingCampaignAttachment[]>([]);
   const [editingCampaignId, setEditingCampaignId] = useState("");
   const [editingOriginalAttachmentIds, setEditingOriginalAttachmentIds] = useState<string[]>([]);
@@ -185,7 +185,7 @@ export default function MarketingCampaignsPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
     finally { setSaving(false); }
   };
-  const addCampaignAttachments = async (files: File[]) => {
+  const addCampaignAttachments = async (files: File[], pastePosition?: number) => {
     setError("");
     const supported = new Set(["jpg", "jpeg", "png", "gif", "webp", "pdf", "docx"]);
     const existingSize = campaignAttachments.reduce((sum, attachment) => sum + attachment.size, 0);
@@ -209,7 +209,7 @@ export default function MarketingCampaignsPage() {
         try {
           const attachment = await uploadMarketingCampaignAttachment(file);
           setCampaignAttachments((current) => [...current, attachment]);
-          if (attachment.contentType.startsWith("image/")) flyerInsertRef.current?.(attachment);
+          if (attachment.contentType.startsWith("image/")) flyerInsertRef.current?.(attachment, pastePosition);
           else setAttachmentPreviewId(attachment.publicId);
         } catch (reason) {
           const detail = reason instanceof Error ? reason.message : "The server rejected the upload.";
@@ -527,7 +527,7 @@ export default function MarketingCampaignsPage() {
             </label>
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
-            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
+            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} onPasteImage={(file, position) => { void addCampaignAttachments([file], position); }} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
               <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
                 <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
               </button>

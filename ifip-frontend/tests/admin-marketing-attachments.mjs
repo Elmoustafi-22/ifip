@@ -106,6 +106,13 @@ try {
   assert.equal(uploaded.length, 3);
   assert.equal(uploaded.find(item => item.filename === 'guide.pdf')?.resourceType, 'image');
   await page.locator('.ProseMirror img[alt="flyer.png"]').waitFor();
+  await page.keyboard.type(' Text below the flyer.');
+  assert.equal(await page.locator('.ProseMirror img[alt="flyer.png"]').count(), 1);
+  assert.match(await page.locator('.ProseMirror').innerText(), /Text below the flyer/);
+  await page.locator('.ProseMirror p').first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Text above the flyer. ');
+  assert.equal(await page.locator('.ProseMirror img[alt="flyer.png"]').count(), 1);
   await page.getByRole('button', { name: 'Preview file: guide.pdf' }).focus();
   await page.keyboard.press('Space');
   await page.locator('iframe[title="PDF preview: guide.pdf"]').waitFor({ state: 'attached' });
@@ -113,6 +120,20 @@ try {
   await page.keyboard.press('Enter');
   await page.locator('iframe[title="DOCX preview: agenda.docx"]').waitFor({ state: 'attached' });
   assert.match(await page.locator('iframe[title="DOCX preview: agenda.docx"]').getAttribute('src'), /view\.officeapps\.live\.com/);
+
+  await page.locator('.ProseMirror p').last().click();
+  await page.evaluate(() => {
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'clipboard.png', { type: 'image/png' }));
+    document.querySelector('.ProseMirror')?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }));
+  });
+  const pastedImage = page.locator('.ProseMirror img[alt="clipboard.png"]');
+  await pastedImage.waitFor();
+  await page.keyboard.type(' Text after pasted image.');
+  assert.equal(await pastedImage.count(), 1);
+  assert.match(await page.locator('.ProseMirror').innerText(), /Text after pasted image/);
+  await page.getByRole('button', { name: 'Delete clipboard.png', exact: true }).click();
+  await pastedImage.waitFor({ state: 'detached' });
 
   for (const [filename, key] of [['temp-delete.png', 'Delete'], ['temp-backspace.png', 'Backspace']]) {
     await page.locator('.ProseMirror p').first().click();
