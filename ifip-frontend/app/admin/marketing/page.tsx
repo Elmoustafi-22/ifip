@@ -482,7 +482,7 @@ export default function MarketingCampaignsPage() {
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
             <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} toolbarAddon={<>
-              <button type="button" title="Attach flyer or document (5 MB max)" aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
+              <button type="button" title="Attach JPG, PNG, GIF, WebP, PDF or DOCX (5 MB max)" aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
                 <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
@@ -571,10 +571,7 @@ export default function MarketingCampaignsPage() {
         {audienceMode === "all_subscribed" && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950"><strong>All subscribed contacts</strong>{excludeRegistered ? ", except paid full learners" : ""}. You can review recipients before sending.</p>}
         </section>}
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3">
-          <div>
-            <h3 id="campaign-attachments-heading" className="sr-only">Attachments</h3>
-            <p className="text-xs leading-relaxed text-[#536a85]">JPG, PNG, GIF, WebP, PDF, or DOCX. Each file and all files together: up to 5 MB.</p>
-          </div>
+          <h3 id="campaign-attachments-heading" className="sr-only">Attachments</h3>
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Uploading campaign attachment…" : ""}</p>
           {campaignAttachments.length > 0 && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign attachments">
             {campaignAttachments.map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
