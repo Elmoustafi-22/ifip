@@ -80,6 +80,8 @@ try {
     console.error('Admin page content:', (await page.locator('body').innerText()).slice(0, 1200));
     throw error;
   });
+  assert.equal(await page.locator('.ProseMirror > p').count(), 1);
+  assert.equal(await page.locator('.ProseMirror > h1').count(), 0);
   await page.locator('form').filter({ hasText: 'Create campaign' }).locator('select').first().selectOption('selected');
   await page.getByLabel(/Exclude paid full learners/).check();
   await page.getByRole('checkbox', { name: /applicant@example.com/ }).waitFor();
@@ -158,12 +160,21 @@ try {
 
   await page.getByRole('button', { name: 'Save campaign' }).click();
   await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+  assert.equal(await page.locator('.ProseMirror > p').count(), 1);
+  await page.locator('button[title="Heading 1"]').click();
+  assert.equal(await page.locator('.ProseMirror > h1').count(), 1);
   await page.getByRole('button', { name: 'Edit campaign' }).click();
   await page.getByRole('heading', { name: 'Edit campaign' }).waitFor();
+  assert.equal(await page.locator('.ProseMirror > h1').count(), 0);
   await page.getByLabel('Email subject').fill('Updated programme flyer');
   await page.locator('.ProseMirror').fill('Updated copy for the next batch.');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByRole('status').filter({ hasText: 'Campaign updated. Changes apply to future batches.' }).waitFor();
+  assert.equal(await page.locator('.ProseMirror > p').count(), 1);
+  assert.equal(await page.locator('.ProseMirror > h1').count(), 0);
+  await page.locator('.ProseMirror').focus();
+  await page.keyboard.type('Plain text by default.');
+  assert.match(await page.locator('.ProseMirror').innerHTML(), /^<p>Plain text by default\.<\/p>$/);
   assert.equal(updatedCampaignPayload.subject, 'Updated programme flyer');
   assert.match(updatedCampaignPayload.message, /Updated copy for the next batch\./);
   assert.deepEqual(updatedCampaignPayload.attachments.map(item => item.filename), ['guide.pdf', 'agenda.docx']);

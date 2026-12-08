@@ -58,6 +58,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
   const onPasteImageRef = useRef(onPasteImage);
   const syncingExternalRef = useRef(false);
+  const lastEmittedValueRef = useRef(value);
   useEffect(() => { onRemoveFlyerRef.current = onRemoveFlyer; }, [onRemoveFlyer]);
   useEffect(() => { onPasteImageRef.current = onPasteImage; }, [onPasteImage]);
 
@@ -99,7 +100,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
       TableHeader,
       TableCell,
     ],
-    content: value || "",
+    content: value || "<p></p>",
     immediatelyRender: false,
     editorProps: {
       handlePaste: (view, event) => {
@@ -128,19 +129,19 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
       editor.state.doc.descendants((node) => { if (node.type.name === "campaignFlyer" && node.attrs.publicId) after.add(node.attrs.publicId as string); });
       for (const id of before) if (!after.has(id)) onRemoveFlyerRef.current?.(id);
       const html = editor.getHTML();
+      lastEmittedValueRef.current = html;
       onChange(html);
     },
   });
 
-  // Sync external value changes if not focused
+  // Apply campaign switches and resets even if the editor still has focus.
   useEffect(() => {
-    if (editor && value !== editor.getHTML()) {
-      if (!editor.isFocused) {
-        syncingExternalRef.current = true;
-        editor.commands.setContent(value);
-        syncingExternalRef.current = false;
-      }
-    }
+    if (!editor || value === lastEmittedValueRef.current) return;
+    lastEmittedValueRef.current = value;
+    if (value === editor.getHTML()) return;
+    syncingExternalRef.current = true;
+    try { editor.commands.setContent(value || "<p></p>"); }
+    finally { syncingExternalRef.current = false; }
   }, [value, editor]);
 
   useEffect(() => {
