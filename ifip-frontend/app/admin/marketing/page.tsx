@@ -15,6 +15,42 @@ const recipientStatusLabel: Record<MarketingCampaignRecipient["status"], string>
   pending: "Not sent", sending: "Sending", accepted: "Accepted by provider", failed: "Failed", skipped: "Suppressed", unknown: "Outcome unknown", removed: "Removed from campaign", registered: "Skipped: paid full learner",
 };
 
+const MAX_CAMPAIGN_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+async function compressCampaignImage(file: File, maxBytes: number): Promise<File> {
+  if (file.size <= maxBytes) return file;
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  if (extension === "gif") throw new Error(`${file.name} is larger than the remaining 5 MB campaign limit. GIFs are kept unchanged so animation is preserved; choose a smaller GIF.`);
+  if (!file.type.startsWith("image/") || !["jpg", "jpeg", "png", "webp"].includes(extension ?? "")) {
+    throw new Error(`${file.name} is larger than the remaining 5 MB campaign limit and cannot be compressed automatically.`);
+  }
+  if (maxBytes <= 0) throw new Error(`There is no space left under the 5 MB campaign attachment limit for ${file.name}.`);
+
+  let bitmap: ImageBitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch { throw new Error(`Could not read ${file.name} to compress it. Try exporting the image as JPG, PNG, or WebP.`); }
+  try {
+    let scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error(`Could not prepare ${file.name} for compression.`);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.86, 0.74, 0.62, 0.5, 0.38]) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+        if (blob?.type === "image/webp" && blob.size <= maxBytes) {
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+          return new File([blob], `${baseName}.webp`, { type: "image/webp", lastModified: file.lastModified });
+        }
+      }
+      scale *= 0.78;
+    }
+    throw new Error(`${file.name} could not be reduced below the remaining 5 MB campaign limit. Choose a smaller image.`);
+  } finally { bitmap.close(); }
+}
+
 export default function MarketingCampaignsPage() {
   const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
   const [name, setName] = useState("");
@@ -155,16 +191,21 @@ export default function MarketingCampaignsPage() {
     const existingSize = campaignAttachments.reduce((sum, attachment) => sum + attachment.size, 0);
     if (campaignAttachments.length + files.length > 10) { setError("A campaign can include up to 10 attachments."); return; }
     if (files.some((file) => !supported.has(file.name.split(".").pop()?.toLowerCase() ?? ""))) { setError("Choose flyer images (JPG, PNG, GIF, or WebP), PDF, or DOCX files."); return; }
-    if (files.some((file) => file.size <= 0 || file.size > 5 * 1024 * 1024)) {
-      const oversized = files.find((file) => file.size > 5 * 1024 * 1024)!;
-      setError(`${oversized.name} is over the 5 MB per-file limit. Choose a smaller file.`); return;
-    }
-    if (existingSize + files.reduce((sum, file) => sum + file.size, 0) > 5 * 1024 * 1024) {
-      setError("All campaign attachments together must total 5 MB or less. Remove a file or choose smaller files."); return;
-    }
+    if (files.some((file) => file.size <= 0)) { setError("Choose a non-empty attachment file."); return; }
     setUploadingAttachment(true);
     try {
+      let remainingBytes = MAX_CAMPAIGN_ATTACHMENT_BYTES - existingSize;
+      const preparedFiles: File[] = [];
+      let compressedCount = 0;
       for (const file of files) {
+        const filesLeft = files.length - preparedFiles.length;
+        const prepared = await compressCampaignImage(file, Math.floor(remainingBytes / filesLeft));
+        if (prepared !== file) compressedCount++;
+        if (prepared.size > MAX_CAMPAIGN_ATTACHMENT_BYTES) throw new Error(`${prepared.name} is over the 5 MB per-file limit.`);
+        remainingBytes -= prepared.size;
+        preparedFiles.push(prepared);
+      }
+      for (const file of preparedFiles) {
         try {
           const attachment = await uploadMarketingCampaignAttachment(file);
           setCampaignAttachments((current) => [...current, attachment]);
@@ -174,7 +215,7 @@ export default function MarketingCampaignsPage() {
           throw new Error(`Could not upload ${file.name}: ${detail}`);
         }
       }
-      setNotice(`${files.length} attachment${files.length === 1 ? "" : "s"} uploaded. Flyer images will appear in the email; PDF and DOCX files will be attached.`);
+      setNotice(`${files.length} attachment${files.length === 1 ? "" : "s"} uploaded${compressedCount ? `; ${compressedCount} image${compressedCount === 1 ? " was" : "s were"} compressed` : ""}.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Attachment upload failed. Check your connection and try again."); }
     finally { setUploadingAttachment(false); }
   };
@@ -482,7 +523,7 @@ export default function MarketingCampaignsPage() {
           </div>
           <label className="block space-y-1 text-sm font-medium">Message
             <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} toolbarAddon={<>
-              <button type="button" title="Attach JPG, PNG, GIF, WebP, PDF or DOCX (5 MB max)" aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
+              <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
                 <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
@@ -572,7 +613,7 @@ export default function MarketingCampaignsPage() {
         </section>}
         <section aria-labelledby="campaign-attachments-heading" className="space-y-3">
           <h3 id="campaign-attachments-heading" className="sr-only">Attachments</h3>
-          <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Uploading campaign attachment…" : ""}</p>
+          <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-[#536a85]">{uploadingAttachment ? "Preparing and uploading campaign attachments…" : ""}</p>
           {campaignAttachments.length > 0 && <ul className="divide-y divide-[#d8e0e8] rounded-lg border border-[#d8e0e8] bg-white" aria-label="Campaign attachments">
             {campaignAttachments.map((attachment) => <li key={attachment.publicId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 break-all text-[#34445d]">{attachment.filename} <span className="text-xs text-[#536a85]">({(attachment.size / (1024 * 1024)).toFixed(2)} MB)</span></span>
