@@ -131,6 +131,10 @@ try {
   await page.getByRole('button', { name: 'Move flyer.png up', exact: true }).click();
   const movedUp = await page.locator('.ProseMirror').innerHTML();
   assert.ok(movedUp.indexOf('alt="flyer.png"') < movedUp.indexOf('Text below the flyer'), 'move control places flyer above text');
+  await page.locator('.ProseMirror').focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' https://ifip.example ');
+  assert.equal(await page.locator('.ProseMirror a[href^="https://ifip.example"]').count(), 1);
   await page.getByRole('button', { name: 'Preview email', exact: true }).click();
   const draftPreview = page.locator('iframe[title="Campaign message email preview"]');
   await draftPreview.waitFor();
@@ -189,6 +193,15 @@ try {
 
   await page.getByRole('button', { name: 'Save campaign' }).click();
   await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+  await page.getByRole('button', { name: 'Review email content' }).click();
+  const savedContent = page.locator('.ProseMirror[contenteditable="false"]');
+  await savedContent.waitFor();
+  assert.match(await savedContent.innerText(), /Text below the flyer/);
+  assert.equal(await savedContent.locator('img[alt="flyer.png"]').count(), 1);
+  assert.equal(await savedContent.locator('a[href^="https://ifip.example"]').count(), 1);
+  assert.equal(await savedContent.getByRole('button', { name: 'Delete flyer.png' }).count(), 0);
+  assert.doesNotMatch(await savedContent.innerText(), /<p>|<img|data-campaign-flyer/);
+  await page.getByRole('button', { name: 'Hide email content' }).click();
   assert.equal(await page.locator('.ProseMirror > p').count(), 1);
   await page.locator('button[title="Heading 1"]').click();
   assert.equal(await page.locator('.ProseMirror > h1').count(), 1);
@@ -215,6 +228,14 @@ try {
   await page.getByRole('button', { name: 'Send test' }).click();
   await page.getByRole('status').filter({ hasText: 'Campaign test queued for personal@example.com' }).waitFor();
   assert.deepEqual(testSendPayload, { email: 'personal@example.com', name: 'Fixture Person' });
+  createdCampaign.message = '<table class="tiptap-table"><tbody><tr><th><p>ID</p></th><th><p>Objective</p></th></tr><tr><td><p>BO-01</p></td><td><p>Centralize records</p></td></tr></tbody></table>';
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+  await page.getByRole('button', { name: 'Review email content' }).click();
+  const tableReview = page.locator('.ProseMirror[contenteditable="false"]');
+  await tableReview.locator('table').waitFor();
+  assert.match(await tableReview.innerText(), /Centralize records/);
+  assert.doesNotMatch(await tableReview.innerText(), /<table|<td/);
   assert.deepEqual(unexpectedPageErrors, []);
   console.log('Campaign browser flow passed: upload, draft email preview with flyer, preview refresh, PDF/DOCX preview, campaign save/edit, and one-off test recipient.');
 } finally {

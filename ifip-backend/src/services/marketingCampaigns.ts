@@ -7,6 +7,7 @@ import { getPaidFullLearnerEmails } from '../utils/marketingAudience.js';
 import type { Attachment } from '@getoutbox/sdk';
 import type { MarketingCampaignAttachment } from '../utils/marketingCampaignAttachments.js';
 import { downloadMarketingCampaignEmailAttachments } from '../utils/marketingCampaignAttachments.js';
+import { safeEmailHref } from '../utils/emailLinks.js';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -23,10 +24,15 @@ function sanitizeCampaignMessage(message: string) {
     if (!/<\/?[a-z][^>]*>/i.test(message)) {
         return restoreFlyerMarkers(withFlyerTokens.split(/\r?\n\s*\r?\n/).map((paragraph) => `<p style="margin:0 0 18px;line-height:1.7;color:#34445d">${escapeHtml(paragraph).replace(/\r?\n/g, '<br>')}</p>`).join(''));
     }
-    const allowed = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'tbody', 'thead', 'tr', 'th', 'td']);
+    const allowed = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'tbody', 'thead', 'tr', 'th', 'td', 'a']);
     const sanitized = withFlyerTokens.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (tag, name: string) => {
         const tagName = name.toLowerCase();
         if (!allowed.has(tagName)) return '';
+        if (tagName === 'a') {
+            if (tag.startsWith('</')) return '</a>';
+            const href = safeEmailHref(tag);
+            return href ? `<a href="${escapeHtml(href)}" style="color:#12617e;text-decoration:underline">` : '';
+        }
         if (tagName === 'br') return '<br>';
         if (tagName === 'p') return tag.startsWith('</') ? '</p>' : '<p style="margin:0 0 18px;line-height:1.7;color:#34445d">';
         if (tagName[0] === 'h' && tagName.length === 2) return tag.startsWith('</') ? `</${tagName}>` : `<${tagName} style="margin:22px 0 10px;line-height:1.3;color:#101f3f">`;

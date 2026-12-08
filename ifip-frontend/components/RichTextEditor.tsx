@@ -22,6 +22,7 @@ import {
   HiOutlineTrash,
   HiOutlineArrowUp,
   HiOutlineArrowDown,
+  HiOutlineLink,
   HiOutlineEye
 } from "react-icons/hi2";
 import {
@@ -49,10 +50,12 @@ interface RichTextEditorProps {
   onPreview?: (html: string) => Promise<string>;
   previewLabel?: string;
   previewKey?: string;
+  readOnly?: boolean;
 }
 
 function CampaignFlyerView({ node, deleteNode, editor, getPos }: NodeViewProps) {
   const { src, alt } = node.attrs as { src: string; alt: string };
+  const editable = editor.isEditable;
   const position = getPos();
   const parent = typeof position === "number" ? editor.state.doc.resolve(position) : null;
   const index = parent?.index() ?? -1;
@@ -70,20 +73,23 @@ function CampaignFlyerView({ node, deleteNode, editor, getPos }: NodeViewProps) 
     editor.chain().focus().setNodeSelection(nextPos).run();
   };
   return <NodeViewWrapper className="group relative my-4 mx-auto w-fit max-w-full">
-    <img src={src} alt={alt} data-drag-handle tabIndex={0} onClick={(event) => event.currentTarget.focus()} onKeyDown={(event) => { if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); event.stopPropagation(); deleteNode(); } }} className="block max-h-[420px] max-w-full cursor-grab object-contain active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-    <div className="absolute right-2 top-2 flex gap-1">
+    <img src={src} alt={alt} data-drag-handle={editable ? true : undefined} tabIndex={editable ? 0 : -1} onClick={(event) => { if (editable) event.currentTarget.focus(); }} onKeyDown={(event) => { if (editable && (event.key === "Backspace" || event.key === "Delete")) { event.preventDefault(); event.stopPropagation(); deleteNode(); } }} className={`block max-h-[420px] max-w-full object-contain ${editable ? "cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" : ""}`} />
+    {editable && <div className="absolute right-2 top-2 flex gap-1">
       <button type="button" title={`Move ${alt} up`} aria-label={`Move ${alt} up`} disabled={!canMoveUp} onClick={(event) => { event.stopPropagation(); move(-1); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-md ring-1 ring-black/10 hover:bg-slate-50 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineArrowUp className="size-4" aria-hidden="true" /></button>
       <button type="button" title={`Move ${alt} down`} aria-label={`Move ${alt} down`} disabled={!canMoveDown} onClick={(event) => { event.stopPropagation(); move(1); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-md ring-1 ring-black/10 hover:bg-slate-50 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineArrowDown className="size-4" aria-hidden="true" /></button>
       <button type="button" title={`Delete ${alt}`} aria-label={`Delete ${alt}`} onClick={(event) => { event.stopPropagation(); deleteNode(); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-red-800 shadow-md ring-1 ring-black/10 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineTrash className="size-4" aria-hidden="true" /></button>
-    </div>
+    </div>}
   </NodeViewWrapper>;
 }
 
-export default function RichTextEditor({ value, onChange, ariaLabel = "Message", onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon, onPreview, previewLabel = "Preview email", previewKey = "" }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, ariaLabel = "Message", onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon, onPreview, previewLabel = "Preview email", previewKey = "", readOnly = false }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
   const [preview, setPreview] = useState<{ source: string; html: string } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkHref, setLinkHref] = useState("");
+  const [linkError, setLinkError] = useState("");
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
   const onPasteImageRef = useRef(onPasteImage);
   const syncingExternalRef = useRef(false);
@@ -92,9 +98,11 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
   useEffect(() => { onPasteImageRef.current = onPasteImage; }, [onPasteImage]);
 
   const editor = useEditor({
+    editable: !readOnly,
     enableInputRules: false,
     extensions: [
       StarterKit.configure({
+        link: { openOnClick: readOnly, autolink: true, linkOnPaste: true },
         heading: {
           levels: [1, 2, 3, 4],
         },
@@ -150,7 +158,7 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
       attributes: {
         "aria-label": ariaLabel,
         class:
-          "min-h-[260px] max-h-[500px] overflow-y-auto px-4 py-3 focus:outline-none text-slate-800 text-sm leading-relaxed prose prose-slate max-w-none font-sans",
+          `${readOnly ? "max-h-[500px]" : "min-h-[260px] max-h-[500px]"} overflow-y-auto px-4 py-3 focus:outline-none text-slate-800 text-sm leading-relaxed prose prose-slate max-w-none font-sans`,
       },
     },
     onUpdate: ({ editor, transaction }) => {
@@ -198,8 +206,22 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
     );
   }
 
+  if (readOnly) return <div className="overflow-hidden rounded-lg border border-slate-200 bg-white"><EditorContent editor={editor} /></div>;
+
   const addTable = () => {
     editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  };
+
+  const saveLink = () => {
+    const href = linkHref.trim();
+    if (!/^(https?:\/\/|mailto:)/i.test(href)) { setLinkError("Use a full https://, http://, or mailto: link."); return; }
+    try {
+      const url = new URL(href);
+      if (!((url.protocol === "http:" || url.protocol === "https:") && url.hostname) && !(url.protocol === "mailto:" && url.pathname.includes("@"))) throw new Error("Invalid link");
+    } catch { setLinkError("Enter a valid link."); return; }
+    if (editor.state.selection.empty) editor.chain().focus().insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] }).run();
+    else editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+    setLinkOpen(false); setLinkError("");
   };
 
   const showPreview = async () => {
@@ -271,6 +293,7 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
           >
             <HiOutlineItalic className="w-4 h-4" />
           </button>
+          <button type="button" title="Insert or edit link" aria-label="Insert or edit link" aria-expanded={linkOpen} onClick={() => { setLinkHref((editor.getAttributes("link").href as string | undefined) ?? ""); setLinkError(""); setLinkOpen((current) => !current); }} className={`rounded p-1.5 hover:bg-white ${editor.isActive("link") ? "bg-white text-[#000666] shadow-xs" : "text-slate-600"}`}><HiOutlineLink className="size-4" aria-hidden="true" /></button>
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
@@ -411,6 +434,16 @@ export default function RichTextEditor({ value, onChange, ariaLabel = "Message",
           </button>
         </div>
       </div>
+
+      {linkOpen && <div className="flex flex-wrap items-end gap-2 border-b border-slate-200 bg-white px-3 py-2 text-xs">
+        <label className="min-w-48 flex-1 space-y-1 font-medium text-slate-700">Link URL
+          <input autoFocus type="text" inputMode="url" value={linkHref} onChange={(event) => { setLinkHref(event.target.value); setLinkError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); saveLink(); } else if (event.key === "Escape") setLinkOpen(false); }} placeholder="https://example.com" className="block min-h-9 w-full rounded border border-slate-300 px-2 font-normal focus-visible:outline-2 focus-visible:outline-[#12617e]" />
+        </label>
+        <button type="button" onClick={saveLink} className="min-h-9 rounded bg-[#101f3f] px-3 font-semibold text-white">Apply link</button>
+        {editor.isActive("link") && <button type="button" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); setLinkOpen(false); }} className="min-h-9 rounded border border-slate-300 px-3 font-semibold text-slate-700">Remove link</button>}
+        <button type="button" onClick={() => setLinkOpen(false)} className="min-h-9 rounded border border-slate-300 px-3 font-semibold text-slate-700">Cancel</button>
+        {linkError && <span role="alert" className="w-full text-red-700">{linkError}</span>}
+      </div>}
 
       {/* Helper notice */}
       <div className="bg-sky-50/50 border-b border-sky-100/80 px-3 py-1.5 text-[11px] text-sky-800 flex items-center justify-between">

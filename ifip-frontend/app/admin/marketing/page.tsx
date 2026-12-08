@@ -102,6 +102,7 @@ export default function MarketingCampaignsPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<MarketingImportResult | null>(null);
   const [previewCampaignId, setPreviewCampaignId] = useState("");
+  const [reviewCampaignId, setReviewCampaignId] = useState("");
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [recipientCampaignId, setRecipientCampaignId] = useState("");
@@ -790,7 +791,10 @@ export default function MarketingCampaignsPage() {
                 </>}
               </div>}
             </div>
-            <details className="rounded-lg border border-[#d8e0e8] px-3 py-2"><summary className="cursor-pointer text-sm font-semibold">Review email content</summary><p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[#465a74]">{campaign.message}</p></details>
+            <div className="space-y-2">
+              <button type="button" aria-expanded={reviewCampaignId === campaign.id} onClick={() => setReviewCampaignId((current) => current === campaign.id ? "" : campaign.id)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{reviewCampaignId === campaign.id ? "Hide email content" : "Review email content"}</button>
+              {reviewCampaignId === campaign.id && <RichTextEditor key={`${campaign.id}:${campaign.updatedAt}`} value={campaign.message} onChange={() => undefined} ariaLabel={`Saved message for ${campaign.name}`} readOnly />}
+            </div>
             <div className="space-y-2">
               <button type="button" aria-expanded={previewCampaignId === campaign.id} onClick={() => void toggleCampaignPreview(campaign)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>
                 {previewCampaignId === campaign.id ? "Hide preview" : "Preview email"}

@@ -20,3 +20,9 @@ test('announcement HTML drops attributes and escapes unsafe tags', () => {
 test('plain announcements escape HTML in email', () => {
     assert.equal(announcementEmailHtml('Hello <person>\nNext line'), 'Hello &lt;person&gt;<br>Next line');
 });
+
+test('keeps safe announcement links clickable and rejects script links', () => {
+    const html = announcementEmailHtml('<p><a href="mailto:hello@ifip.example">Email us</a> <a href="javascript:alert(1)">Unsafe</a></p>');
+    assert.match(html, /<a href="mailto:hello@ifip\.example"[^>]*>Email us<\/a>/);
+    assert.doesNotMatch(html, /href="javascript:/);
+});

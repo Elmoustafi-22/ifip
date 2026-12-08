@@ -42,11 +42,18 @@ try {
   await page.locator('button[title="Bold (Ctrl+B)"]').click();
   await page.keyboard.type('team');
   assert.match(await editor.innerHTML(), /<strong>team<\/strong>/);
+  await page.keyboard.type(' https://ifip.example ');
+  assert.equal(await editor.locator('a[href^="https://ifip.example"]').count(), 1);
+  await page.getByRole('button', { name: 'Insert or edit link' }).click();
+  await page.getByLabel('Link URL').fill('mailto:hello@ifip.example');
+  await page.getByRole('button', { name: 'Apply link' }).click();
+  assert.equal(await editor.locator('a[href="mailto:hello@ifip.example"]').count(), 1);
   await page.getByLabel('Announcement Title').fill('Editor fixture');
   await page.getByRole('button', { name: 'Preview email', exact: true }).click();
   await page.locator('iframe[title="Announcement message email preview"]').waitFor();
   assert.equal(previewed.title, 'Editor fixture');
-  assert.match(previewed.message, /<strong>team<\/strong>/);
+  assert.match(previewed.message, /<strong>team\s*<\/strong>/);
+  assert.match(previewed.message, /href="https:\/\/ifip\.example\/?"/);
   await page.getByRole('button', { name: /Individual User/ }).click();
   await page.getByLabel('Recipient Email Address').fill('fixture@example.com');
   await page.getByRole('button', { name: 'Broadcast Announcement' }).click();
@@ -56,7 +63,7 @@ try {
   assert.equal(await editor.locator('p').count(), 1);
   assert.equal(sent.targetType, 'individual');
   assert.equal(sent.targetEmail, 'fixture@example.com');
-  assert.match(sent.message, /<strong>team<\/strong>/);
+  assert.match(sent.message, /<strong>team\s*<\/strong>/);
   assert.deepEqual(pageErrors, []);
   console.log('Announcement editor browser flow passed: plain default, manual bold formatting, email preview, and formatted broadcast payload.');
 } finally {

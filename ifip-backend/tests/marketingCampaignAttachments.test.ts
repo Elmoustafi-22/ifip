@@ -88,6 +88,12 @@ test('renders editor-embedded flyer images at the saved cursor position', () => 
     assert.equal(html.match(new RegExp(flyer.url, 'g'))?.length, 1);
 });
 
+test('keeps safe campaign links clickable in the email and rejects unsafe schemes', () => {
+    const html = renderMarketingCampaignEmail('Links', '<p><a href="https://ifip.example/path?a=1&amp;b=2">Programme details</a> <a href="javascript:alert(1)">Bad link</a></p>', '', '', []);
+    assert.match(html, /<a href="https:\/\/ifip\.example\/path\?a=1&amp;b=2"[^>]*>Programme details<\/a>/);
+    assert.doesNotMatch(html, /href="javascript:/);
+});
+
 test('marks manual campaign test copies and keeps them out of the opted-in footer flow', () => {
     const html = renderMarketingCampaignEmail('Programme update', 'Please review this.', 'Sam', '', [], 'sam@example.com');
     assert.match(html, /CAMPAIGN TEST/);
