@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 
 const base = 'http://localhost:3110';
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
 await context.addInitScript(() => localStorage.setItem('accessToken', 'fixture-admin-token'));
 const uploaded = [];
 let createdCampaign;
@@ -34,6 +34,7 @@ try {
       const match = body.match(/filename="([^"]+)"/);
       assert.ok(match, 'upload request includes a filename');
       const filename = match[1];
+      if (filename === 'temp-icon.png') await new Promise(resolve => setTimeout(resolve, 900));
       const kind = filename.endsWith('.docx') ? 'raw' : 'image';
       const contentType = filename.endsWith('.png') ? 'image/png' : filename.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       const attachment = { publicId: `ifipp/marketing-campaigns/${filename}`, url: `https://res.cloudinary.com/fixture/${kind}/upload/v1/ifipp/marketing-campaigns/${filename}`, filename, contentType, resourceType: kind, size: 8 };
@@ -67,7 +68,7 @@ try {
   });
   await context.route('https://res.cloudinary.com/fixture/**', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+    if (url.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><rect width="180" height="120" fill="#dbeafe"/></svg>' });
     return route.fulfill({ status: 200, contentType: 'application/pdf', body: Buffer.from('%PDF-1.4 fixture') });
   });
   await context.route('https://view.officeapps.live.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>Fixture document preview</body></html>' }));
@@ -82,6 +83,9 @@ try {
   });
   assert.equal(await page.locator('.ProseMirror > p').count(), 1);
   assert.equal(await page.locator('.ProseMirror > h1').count(), 0);
+  await page.locator('.ProseMirror').focus();
+  await page.keyboard.type('# Still plain');
+  assert.match(await page.locator('.ProseMirror').innerHTML(), /^<p># Still plain<\/p>$/);
   await page.locator('form').filter({ hasText: 'Create campaign' }).locator('select').first().selectOption('selected');
   await page.getByLabel(/Exclude paid full learners/).check();
   await page.getByRole('checkbox', { name: /applicant@example.com/ }).waitFor();
@@ -115,6 +119,13 @@ try {
   await page.keyboard.press('Home');
   await page.keyboard.type('Text above the flyer. ');
   assert.equal(await page.locator('.ProseMirror img[alt="flyer.png"]').count(), 1);
+  const flyerImage = page.locator('.ProseMirror img[alt="flyer.png"]');
+  await flyerImage.dragTo(page.locator('.ProseMirror p').filter({ hasText: 'Text below the flyer' }), { sourcePosition: { x: 24, y: 70 }, targetPosition: { x: 100, y: 20 } });
+  const reordered = await page.locator('.ProseMirror').innerHTML();
+  assert.ok(reordered.indexOf('alt="flyer.png"') > reordered.indexOf('Text below the flyer'), 'drag moves the flyer below the later text');
+  await page.getByRole('button', { name: 'Move flyer.png up', exact: true }).click();
+  const movedUp = await page.locator('.ProseMirror').innerHTML();
+  assert.ok(movedUp.indexOf('alt="flyer.png"') < movedUp.indexOf('Text below the flyer'), 'move control places flyer above text');
   await page.getByRole('button', { name: 'Preview file: guide.pdf' }).focus();
   await page.keyboard.press('Space');
   await page.locator('iframe[title="PDF preview: guide.pdf"]').waitFor({ state: 'attached' });
@@ -152,6 +163,7 @@ try {
   await page.locator('.ProseMirror p').first().click();
   await page.keyboard.press('End');
   await page.locator('input[type="file"]').nth(1).setInputFiles({ name: 'temp-icon.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+  await page.getByRole('button', { name: 'Uploading attachment', exact: true }).waitFor();
   const iconImage = page.locator('.ProseMirror img[alt="temp-icon.png"]');
   await iconImage.waitFor();
   assert.doesNotMatch(await iconImage.locator('..').getAttribute('class') ?? '', /\bborder\b/);

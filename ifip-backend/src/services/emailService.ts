@@ -3,6 +3,7 @@ import type { Attachment } from '@getoutbox/sdk';
 import { env } from '../config/env.js';
 import { Cohort, type ICohort } from '../models/Cohort.js';
 import type { IPartnerOrganization } from '../models/PartnerOrganization.js';
+import { announcementEmailHtml, escapeAnnouncementHtml } from '../utils/announcementMessage.js';
 
 const outbox = new Outbox({ apiKey: env.OUTBOX_API_KEY });
 
@@ -896,9 +897,9 @@ export const sendCustomBroadcastEmail = async (to: string, title: string, messag
                 <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Announcement: ${title}</h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Announcement: ${escapeAnnouncementHtml(title)}</h1>
                 <div style="font-size: 15px; color: #454652; line-height: 1.7; margin: 24px 0;">
-                    ${message.replace(/\n/g, '<br/>')}
+                    ${announcementEmailHtml(message)}
                 </div>
                 <p style="font-size: 13px; color: #767683; text-align: center; margin: 32px 0 0 0; border-top: 1px solid #E7E2D8; padding-top: 16px;">
                     Please check your dashboard notifications panel for other details.

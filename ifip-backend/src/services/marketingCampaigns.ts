@@ -63,7 +63,9 @@ export function renderMarketingCampaignEmail(subject: string, message: string, f
 
 async function sendOne(campaign: any, recipient: any, emailAttachments: Attachment[]) {
     const subscriber = await MarketingSubscriber.findById(recipient.subscriberId);
-    if (!subscriber || subscriber.status !== 'subscribed') {
+    const scopedIds = subscriber?.campaignOnlyFor ?? [];
+    const allowedForCampaign = scopedIds.length === 0 || scopedIds.some((id: any) => String(id) === String(campaign._id));
+    if (!subscriber || subscriber.status !== 'subscribed' || !allowedForCampaign) {
         await MarketingCampaign.updateOne(
             { _id: campaign._id, 'recipients.subscriberId': recipient.subscriberId },
             { $set: { 'recipients.$.status': 'skipped', 'recipients.$.updatedAt': new Date() } },
@@ -75,8 +77,9 @@ async function sendOne(campaign: any, recipient: any, emailAttachments: Attachme
         { $set: { 'recipients.$.status': 'sending', 'recipients.$.updatedAt': new Date() } },
     );
     if (!claimed.matchedCount) return;
-    const currentPreference = await MarketingSubscriber.findById(recipient.subscriberId).select('status');
-    if (!currentPreference || currentPreference.status !== 'subscribed') {
+    const currentPreference = await MarketingSubscriber.findById(recipient.subscriberId).select('status campaignOnlyFor');
+    const currentScope = currentPreference?.campaignOnlyFor ?? [];
+    if (!currentPreference || currentPreference.status !== 'subscribed' || (currentScope.length > 0 && !currentScope.some((id: any) => String(id) === String(campaign._id)))) {
         await MarketingCampaign.updateOne(
             { _id: campaign._id, 'recipients.subscriberId': recipient.subscriberId },
             { $set: { 'recipients.$.status': 'skipped', 'recipients.$.updatedAt': new Date() } },

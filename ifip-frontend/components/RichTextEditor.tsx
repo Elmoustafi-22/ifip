@@ -20,6 +20,8 @@ import {
   HiOutlineArrowUturnRight,
   HiOutlineCodeBracket,
   HiOutlineTrash,
+  HiOutlineArrowUp,
+  HiOutlineArrowDown,
   HiOutlineEye
 } from "react-icons/hi2";
 import {
@@ -38,6 +40,7 @@ import {
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
+  ariaLabel?: string;
   placeholder?: string;
   onInsertReady?: (insert: (attachment: { publicId: string; url: string; filename: string }, position?: number) => void) => void;
   onPasteImage?: (file: File, position: number) => void;
@@ -45,15 +48,35 @@ interface RichTextEditorProps {
   toolbarAddon?: ReactNode;
 }
 
-function CampaignFlyerView({ node, deleteNode }: NodeViewProps) {
+function CampaignFlyerView({ node, deleteNode, editor, getPos }: NodeViewProps) {
   const { src, alt } = node.attrs as { src: string; alt: string };
+  const position = getPos();
+  const parent = typeof position === "number" ? editor.state.doc.resolve(position) : null;
+  const index = parent?.index() ?? -1;
+  const canMoveUp = Boolean(parent && index > 0);
+  const canMoveDown = Boolean(parent && index < parent.parent.childCount - 1);
+  const move = (direction: -1 | 1) => {
+    const currentPos = getPos();
+    if (typeof currentPos !== "number") return;
+    const resolved = editor.state.doc.resolve(currentPos);
+    const siblingIndex = resolved.index() + direction;
+    if (siblingIndex < 0 || siblingIndex >= resolved.parent.childCount) return;
+    const sibling = resolved.parent.child(siblingIndex);
+    const nextPos = direction < 0 ? currentPos - sibling.nodeSize : currentPos + sibling.nodeSize;
+    editor.view.dispatch(editor.state.tr.delete(currentPos, currentPos + node.nodeSize).insert(nextPos, node));
+    editor.chain().focus().setNodeSelection(nextPos).run();
+  };
   return <NodeViewWrapper className="group relative my-4 mx-auto w-fit max-w-full">
-    <img src={src} alt={alt} tabIndex={0} onClick={(event) => event.currentTarget.focus()} onKeyDown={(event) => { if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); event.stopPropagation(); deleteNode(); } }} className="block max-h-[420px] max-w-full object-contain focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
-    <button type="button" title={`Delete ${alt}`} aria-label={`Delete ${alt}`} onClick={(event) => { event.stopPropagation(); deleteNode(); }} className="absolute right-2 top-2 inline-flex size-9 items-center justify-center rounded-full bg-white text-red-800 shadow-md ring-1 ring-black/10 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineTrash className="size-4" aria-hidden="true" /></button>
+    <img src={src} alt={alt} data-drag-handle tabIndex={0} onClick={(event) => event.currentTarget.focus()} onKeyDown={(event) => { if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); event.stopPropagation(); deleteNode(); } }} className="block max-h-[420px] max-w-full cursor-grab object-contain active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" />
+    <div className="absolute right-2 top-2 flex gap-1">
+      <button type="button" title={`Move ${alt} up`} aria-label={`Move ${alt} up`} disabled={!canMoveUp} onClick={(event) => { event.stopPropagation(); move(-1); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-md ring-1 ring-black/10 hover:bg-slate-50 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineArrowUp className="size-4" aria-hidden="true" /></button>
+      <button type="button" title={`Move ${alt} down`} aria-label={`Move ${alt} down`} disabled={!canMoveDown} onClick={(event) => { event.stopPropagation(); move(1); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-md ring-1 ring-black/10 hover:bg-slate-50 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineArrowDown className="size-4" aria-hidden="true" /></button>
+      <button type="button" title={`Delete ${alt}`} aria-label={`Delete ${alt}`} onClick={(event) => { event.stopPropagation(); deleteNode(); }} className="inline-flex size-9 items-center justify-center rounded-full bg-white text-red-800 shadow-md ring-1 ring-black/10 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]"><HiOutlineTrash className="size-4" aria-hidden="true" /></button>
+    </div>
   </NodeViewWrapper>;
 }
 
-export default function RichTextEditor({ value, onChange, onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, ariaLabel = "Message", onInsertReady, onPasteImage, onRemoveFlyer, toolbarAddon }: RichTextEditorProps) {
   const [viewMode, setViewMode] = useState<"visual" | "html">("visual");
   const onRemoveFlyerRef = useRef(onRemoveFlyer);
   const onPasteImageRef = useRef(onPasteImage);
@@ -63,6 +86,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
   useEffect(() => { onPasteImageRef.current = onPasteImage; }, [onPasteImage]);
 
   const editor = useEditor({
+    enableInputRules: false,
     extensions: [
       StarterKit.configure({
         heading: {
@@ -74,6 +98,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
         group: "block",
         atom: true,
         selectable: true,
+        draggable: true,
         addAttributes() { return { publicId: { default: null }, src: { default: null }, alt: { default: "Flyer" } }; },
         parseHTML() { return [{ tag: "img[data-campaign-flyer]", getAttrs: (element) => ({ publicId: (element as HTMLElement).getAttribute("data-campaign-flyer"), src: (element as HTMLImageElement).getAttribute("src"), alt: (element as HTMLImageElement).getAttribute("alt") }) }]; },
         renderHTML({ HTMLAttributes }) {
@@ -117,6 +142,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
         return true;
       },
       attributes: {
+        "aria-label": ariaLabel,
         class:
           "min-h-[260px] max-h-[500px] overflow-y-auto px-4 py-3 focus:outline-none text-slate-800 text-sm leading-relaxed prose prose-slate max-w-none font-sans",
       },
@@ -172,8 +198,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
 
   return (
     <div className="border border-slate-200 rounded-xl bg-white shadow-xs focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500 transition-all relative">
-      {/* Top Sticky Toolbar - stays pinned during scroll */}
-      <div className="sticky top-0 z-30 bg-slate-50/95 backdrop-blur-md border-b border-slate-200 p-1.5 sm:p-2 flex flex-wrap items-center justify-between gap-1 select-none text-xs rounded-t-xl shadow-xs">
+      <div className="relative z-10 bg-slate-50/95 border-b border-slate-200 p-1.5 sm:p-2 flex flex-wrap items-center justify-between gap-1 select-none text-xs rounded-t-xl shadow-xs">
         <div className="flex flex-wrap items-center gap-1">
           {/* Headings */}
           <button
@@ -384,6 +409,7 @@ export default function RichTextEditor({ value, onChange, onInsertReady, onPaste
         </div>
       ) : (
         <textarea
+          aria-label={`${ariaLabel} HTML source`}
           value={value}
           onChange={(e) => {
             onChange(e.target.value);

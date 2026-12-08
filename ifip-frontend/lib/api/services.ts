@@ -30,7 +30,7 @@ export interface MarketingCampaign {
 export interface MarketingCampaignAttachment { publicId: string; url: string; filename: string; contentType: string; resourceType: "image" | "raw"; size: number }
 export const listMarketingCampaigns = async (): Promise<MarketingCampaign[]> =>
   (await authClient.get<{ campaigns: MarketingCampaign[] }>("/admin/marketing-campaigns")).data.campaigns;
-export const createMarketingCampaign = async (payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number; audienceMode: "selected" | "all_subscribed"; subscriberIds?: string[]; manualContacts?: { email: string; name?: string }[]; manualConsentConfirmed?: boolean; manualConsentDate?: string; excludeRegistered: boolean }): Promise<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }> =>
+export const createMarketingCampaign = async (payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number; audienceMode: "selected" | "all_subscribed"; subscriberIds?: string[]; manualContacts?: { email: string; name?: string }[]; manualConsentConfirmed?: boolean; manualConsentDate?: string; campaignContacts?: { email: string; name?: string }[]; campaignConsentConfirmed?: boolean; campaignEvidence?: string; excludeRegistered: boolean }): Promise<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }> =>
   (await authClient.post<{ campaign: MarketingCampaign; excludedRegistered: number; manualContactsAdded: number }>("/admin/marketing-campaigns", payload)).data;
 export const updateMarketingCampaignContent = async (id: string, payload: { name: string; subject: string; message: string; attachments: MarketingCampaignAttachment[]; batchSize: number }): Promise<MarketingCampaign> =>
   (await authClient.put<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}`, payload)).data.campaign;
@@ -59,8 +59,8 @@ export interface MarketingContact {
   _id: string; email: string; name?: string; status: MarketingConsentStatus; source?: string; consentImportedAt?: string; changedAt?: string; isFullLearner?: boolean;
 }
 export type MarketingContactSort = "email" | "name" | "status" | "changedAt" | "consentImportedAt";
-export const listMarketingContacts = async (offset = 0, limit = 50, search = "", status?: MarketingConsentStatus, sortBy: MarketingContactSort = "email", sortDirection: "asc" | "desc" = "asc", includeRegistrationStatus = false): Promise<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }> =>
-  (await authClient.get<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }>("/admin/marketing-subscribers", { params: { offset, limit, search, sortBy, sortDirection, includeRegistrationStatus, ...(status ? { status } : {}) } })).data;
+export const listMarketingContacts = async (offset = 0, limit = 50, search = "", status?: MarketingConsentStatus, sortBy: MarketingContactSort = "email", sortDirection: "asc" | "desc" = "asc", includeRegistrationStatus = false, campaignId = ""): Promise<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }> =>
+  (await authClient.get<{ contacts: MarketingContact[]; total: number; offset: number; limit: number }>("/admin/marketing-subscribers", { params: { offset, limit, search, sortBy, sortDirection, includeRegistrationStatus, ...(campaignId ? { campaignId } : {}), ...(status ? { status } : {}) } })).data;
 export const removeMarketingContact = async (id: string): Promise<{ message: string }> =>
   (await authClient.delete<{ message: string }>(`/admin/marketing-subscribers/${id}`)).data;
 export const sendMarketingCampaignBatch = async (id: string): Promise<MarketingCampaign> =>

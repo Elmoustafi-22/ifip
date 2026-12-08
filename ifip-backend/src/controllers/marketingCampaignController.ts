@@ -17,11 +17,20 @@ class ManualMarketingContactConflict extends Error {}
 
 async function addManuallyConsentedContact(contact: { email: string; name?: string }, consentDate: Date | undefined, adminId: string) {
     const recordAt = new Date();
-    const existing = await MarketingSubscriber.findOne({ email: contact.email }).select('_id email name status').lean();
+    const existing = await MarketingSubscriber.findOne({ email: contact.email }).select('_id email name status campaignOnlyFor').lean();
     if (existing?.status === 'declined' || existing?.status === 'unsubscribed') {
         throw new ManualMarketingContactConflict(`${contact.email} has previously declined or unsubscribed and cannot be re-added manually.`);
     }
-    if (existing?.status === 'subscribed') return existing;
+    if (existing?.status === 'subscribed') {
+        if (!existing.campaignOnlyFor?.length) return existing;
+        const globalized = await MarketingSubscriber.findOneAndUpdate(
+            { _id: existing._id, status: 'subscribed' },
+            { $set: { ...(contact.name ? { name: contact.name } : {}), source: 'manual_entry', consentSource: 'manual_entry', consentRecordedAt: new Date(), consentRecordedBy: new Types.ObjectId(adminId), changedAt: new Date() }, $unset: { campaignOnlyFor: 1 } },
+            { returnDocument: 'after' },
+        ).lean();
+        if (globalized?.status === 'subscribed') return globalized;
+        throw new ManualMarketingContactConflict(`${contact.email} changed preference while the campaign was being prepared. Refresh and try again.`);
+    }
     const consentFields = {
         ...(contact.name ? { name: contact.name } : {}), status: 'subscribed' as const, source: 'manual_entry' as const, consentSource: 'manual_entry' as const,
         ...(consentDate ? { consentDate } : {}), consentRecordedAt: recordAt, consentRecordedBy: new Types.ObjectId(adminId), changedAt: recordAt,
@@ -92,6 +101,17 @@ export async function createMarketingCampaign(req: Request, res: Response) {
     let manualContacts;
     try { manualContacts = normalizeManualMarketingContacts(req.body?.manualContacts); }
     catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'One or more manual contacts are invalid.' }); return; }
+    let campaignContacts;
+    try { campaignContacts = normalizeManualMarketingContacts(req.body?.campaignContacts); }
+    catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'One or more campaign contacts are invalid.' }); return; }
+    const campaignConsentConfirmed = req.body?.campaignConsentConfirmed === true;
+    const campaignEvidence = typeof req.body?.campaignEvidence === 'string' ? req.body.campaignEvidence.trim() : '';
+    if (campaignContacts.length && (audienceMode !== 'selected' || !campaignConsentConfirmed)) {
+        res.status(400).json({ message: 'Campaign CSV contacts require a specific-contact audience and explicit consent confirmation.' }); return;
+    }
+    if (campaignContacts.length && (!campaignEvidence || campaignEvidence.length > 500)) {
+        res.status(400).json({ message: 'Describe where these campaign-specific contacts opted in (500 characters or fewer).' }); return;
+    }
     const manualConsentConfirmed = req.body?.manualConsentConfirmed === true;
     let manualConsentDate: Date | undefined;
     if (req.body?.manualConsentDate !== undefined && req.body.manualConsentDate !== '') {
@@ -116,7 +136,14 @@ export async function createMarketingCampaign(req: Request, res: Response) {
         (excludeRegistered !== undefined && typeof excludeRegistered !== 'boolean')) {
         res.status(400).json({ message: 'Enter a campaign name, subject, message, batch size, and audience.' }); return;
     }
-    let audienceQuery: Record<string, unknown> = { status: 'subscribed' };
+    let excludedCampaignContacts = 0;
+    if (excludeRegistered === true && campaignContacts.length) {
+        const paidFullLearnerEmails = await getPaidFullLearnerEmails(campaignContacts.map((contact) => contact.email));
+        const eligibleCampaignContacts = campaignContacts.filter((contact) => !paidFullLearnerEmails.has(contact.email));
+        excludedCampaignContacts = campaignContacts.length - eligibleCampaignContacts.length;
+        campaignContacts = eligibleCampaignContacts;
+    }
+    let audienceQuery: Record<string, unknown> = { status: 'subscribed', campaignOnlyFor: { $exists: false } };
     let selectedSubscribers: any[] = [];
     if (audienceMode === 'selected') {
         if (!Array.isArray(subscriberIds) || subscriberIds.length > 50000 ||
@@ -125,7 +152,7 @@ export async function createMarketingCampaign(req: Request, res: Response) {
         }
         const uniqueIds = [...new Set(subscriberIds as string[])];
         if (uniqueIds.length !== subscriberIds.length) { res.status(400).json({ message: 'The selected audience contains duplicate contacts.' }); return; }
-        if (!uniqueIds.length && !manualContacts.length) { res.status(400).json({ message: 'Select or add at least one subscribed contact for this campaign.' }); return; }
+        if (!uniqueIds.length && !manualContacts.length && !campaignContacts.length) { res.status(400).json({ message: 'Select or add at least one subscribed contact for this campaign.' }); return; }
         audienceQuery = { ...audienceQuery, _id: { $in: uniqueIds } };
         selectedSubscribers = await MarketingSubscriber.find(audienceQuery).select('_id email name status').lean();
         if (selectedSubscribers.length !== uniqueIds.length) {
@@ -152,10 +179,40 @@ export async function createMarketingCampaign(req: Request, res: Response) {
         for (const subscriber of manualSubscribers) byId.set(String(subscriber._id), subscriber);
         subscribers = [...byId.values()];
     }
+    let scopedCampaignId: Types.ObjectId | undefined;
+    if (campaignContacts.length) {
+        scopedCampaignId = new Types.ObjectId();
+        const existing = await MarketingSubscriber.find({ email: { $in: campaignContacts.map((contact) => contact.email) } }).select('_id email name status campaignOnlyFor').lean();
+        const existingByEmail = new Map(existing.map((contact) => [contact.email, contact]));
+        const suppressed = existing.filter((contact) => contact.status === 'declined' || contact.status === 'unsubscribed');
+        if (suppressed.length) { res.status(409).json({ message: `${suppressed.map((contact) => contact.email).join(', ')} previously declined or unsubscribed and cannot be re-added.` }); return; }
+        const elsewhere = existing.filter((contact) => contact.status === 'subscribed' && contact.campaignOnlyFor?.length);
+        if (elsewhere.length) { res.status(409).json({ message: `${elsewhere.map((contact) => contact.email).join(', ')} are restricted to another campaign.` }); return; }
+        try {
+            const createdOrUpdated = await Promise.all(campaignContacts.map(async (contact) => {
+                const current = existingByEmail.get(contact.email);
+                const now = new Date();
+                if (current?.status === 'subscribed') return current;
+                if (current) {
+                    const updated = await MarketingSubscriber.findOneAndUpdate(
+                        { _id: current._id, status: 'unknown' },
+                        { $set: { ...(contact.name ? { name: contact.name } : {}), status: 'subscribed', source: 'campaign_import', consentSource: 'campaign_import', consentEvidence: campaignEvidence, consentImportedAt: now, consentImportedBy: new Types.ObjectId(req.user!.id), changedAt: now }, $addToSet: { campaignOnlyFor: scopedCampaignId! } },
+                        { returnDocument: 'after' },
+                    ).lean();
+                    if (updated?.status === 'subscribed') return updated;
+                    throw new Error(`${contact.email} changed preference while the campaign was being prepared.`);
+                }
+                return MarketingSubscriber.create({ email: contact.email, ...(contact.name ? { name: contact.name } : {}), status: 'subscribed', source: 'campaign_import', consentSource: 'campaign_import', consentEvidence: campaignEvidence, consentImportedAt: now, consentImportedBy: new Types.ObjectId(req.user!.id), campaignOnlyFor: [scopedCampaignId!] });
+            }));
+            const byId = new Map(subscribers.map((subscriber) => [String(subscriber._id), subscriber]));
+            for (const subscriber of createdOrUpdated) byId.set(String(subscriber._id), subscriber);
+            subscribers = [...byId.values()];
+        } catch (error) { res.status(409).json({ message: error instanceof Error ? error.message : 'Unable to add campaign contacts.' }); return; }
+    }
     if (subscribers.length > 50000) { res.status(413).json({ message: 'The eligible audience exceeds the current campaign limit.' }); return; }
     const shouldExcludeRegistered = excludeRegistered === true;
     let audienceSubscribers = subscribers;
-    let excludedRegistered = 0;
+    let excludedRegistered = excludedCampaignContacts;
     if (shouldExcludeRegistered) {
         const paidFullLearnerEmails = await getPaidFullLearnerEmails(subscribers.map((subscriber) => subscriber.email));
         audienceSubscribers = subscribers.filter((subscriber) => !paidFullLearnerEmails.has(subscriber.email.trim().toLowerCase()));
@@ -163,11 +220,12 @@ export async function createMarketingCampaign(req: Request, res: Response) {
     }
     if (!audienceSubscribers.length) { res.status(400).json({ message: shouldExcludeRegistered ? 'No subscribed contacts remain after excluding paid full learners.' : 'This campaign audience is empty.' }); return; }
     const campaign = await MarketingCampaign.create({
+        ...(scopedCampaignId ? { _id: scopedCampaignId } : {}),
         name: name.trim(), subject: subject.trim(), message: message.trim(), attachments, batchSize, audienceMode, excludeRegistered: shouldExcludeRegistered,
         recipients: audienceSubscribers.map((subscriber) => ({ subscriberId: subscriber._id, status: 'pending' })),
         createdBy: req.user!.id,
     });
-    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; manually entered consented contacts ${manualContacts.length}; paid full learners excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    void logAction(req, 'MARKETING_CAMPAIGN_CREATED', `Created marketing campaign ${campaign._id}; audience ${audienceSubscribers.length}; mode ${audienceMode}; manually entered consented contacts ${manualContacts.length}; campaign-scoped imports ${campaignContacts.length}; paid full learners excluded ${excludedRegistered}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
     res.status(201).json({ campaign: campaignSummary(campaign), excludedRegistered, manualContactsAdded: manualContacts.length });
 }
 
@@ -336,7 +394,7 @@ export async function updateMarketingCampaignAudience(req: Request, res: Respons
     if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
     if (!['draft', 'ready'].includes(campaign.status)) { res.status(409).json({ message: 'This campaign audience can only be changed before a batch is queued.' }); return; }
 
-    const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed' }).select('_id email').lean();
+    const subscribed = await MarketingSubscriber.find({ _id: { $in: selectedIds }, status: 'subscribed', $or: [{ campaignOnlyFor: { $exists: false } }, { campaignOnlyFor: new Types.ObjectId(campaignId) }] }).select('_id email').lean();
     if (subscribed.length !== selectedIds.length) { res.status(409).json({ message: 'One or more selected contacts are no longer subscribed. Refresh the list and try again.' }); return; }
     if (campaign.excludeRegistered) {
         const paidFullLearnerEmails = await getPaidFullLearnerEmails(subscribed.map((contact) => contact.email));

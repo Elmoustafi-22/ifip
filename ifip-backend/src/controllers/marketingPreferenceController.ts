@@ -11,7 +11,7 @@ export async function getMarketingPreference(req: Request, res: Response) {
     if (!user) { res.sendStatus(404); return; }
     const email = normalize(user.email);
     const record = await MarketingSubscriber.findOne({ email }).lean();
-    res.json({ status: record?.status ?? 'unknown' });
+    res.json({ status: record?.status === 'subscribed' && record.campaignOnlyFor?.length ? 'unknown' : record?.status ?? 'unknown' });
 }
 
 export async function setMarketingPreference(req: Request, res: Response) {
@@ -22,6 +22,7 @@ export async function setMarketingPreference(req: Request, res: Response) {
     if (typeof subscribed !== 'boolean') { res.status(400).json({ message: 'Choose whether to receive marketing emails.' }); return; }
     const record = await MarketingSubscriber.findOneAndUpdate({ email }, {
         $set: { status: subscribed ? 'subscribed' : 'declined', source: 'account_prompt', changedAt: new Date(), ...(subscribed ? { consentSource: 'account_prompt', consentDate: new Date() } : {}) },
+        ...(subscribed ? { $unset: { campaignOnlyFor: 1 } } : {}),
         ...(subscribed && user.fullName ? { $setOnInsert: { name: user.fullName } } : {}),
     }, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true });
     res.json({ status: record?.status ?? (subscribed ? 'subscribed' : 'declined') });

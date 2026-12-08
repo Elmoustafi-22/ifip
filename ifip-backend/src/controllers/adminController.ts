@@ -23,6 +23,7 @@ import { JobOpening } from '../models/JobOpening.js';
 import { JobApplication } from '../models/JobApplication.js';
 import { PartnerOrganization } from '../models/PartnerOrganization.js';
 import { notificationEmitter } from '../services/notificationBroadcast.js';
+import { announcementPlainText } from '../utils/announcementMessage.js';
 import { signSetPasswordToken, signApplicantSessionToken } from '../utils/jwt.js';
 import { generateResumeToken } from '../services/tokenService.js';
 import { sendAdminInvitationEmail, sendSetPasswordEmail, sendPendingReminderEmail } from '../services/emailService.js';
@@ -888,7 +889,8 @@ export const deleteModule = async (req: Request, res: Response) => {
 export const broadcastCustomNotification = async (req: Request, res: Response) => {
     try {
         const { targetType, targetCohortId, targetEmail, title, message, notificationType, link, expiresAt, cohortPhase } = req.body;
-        if (!title || !message) {
+        const plainMessage = typeof message === 'string' ? announcementPlainText(message) : '';
+        if (!title || !plainMessage) {
             res.status(400).json({ message: 'title and message are required.' });
             return;
         }
@@ -926,7 +928,7 @@ export const broadcastCustomNotification = async (req: Request, res: Response) =
             targetCohortName: cohortName,
             targetEmail,
             title,
-            message,
+            message: plainMessage,
             link,
             notificationType: notificationType || 'info',
             sentAt: new Date()

@@ -26,8 +26,10 @@ import {
 } from "@/lib/api/services";
 
 import { AdminCohortContext } from "../layout";
+import RichTextEditor from "@/components/RichTextEditor";
 
 const DRAFT_STORAGE_KEY = "ifip_admin_announcement_draft";
+const announcementText = (value: string) => value.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }[entity] ?? entity)).replace(/\s+/g, " ").trim();
 
 interface AnnouncementDraft {
   title: string;
@@ -117,7 +119,7 @@ export default function AdminAnnouncementsPage() {
   useEffect(() => {
     if (!draftLoaded) return;
 
-    const hasContent = title.trim() || message.trim() || link.trim() || userEmail.trim();
+    const hasContent = title.trim() || announcementText(message) || link.trim() || userEmail.trim();
 
     if (!hasContent) {
       try {
@@ -218,7 +220,7 @@ export default function AdminAnnouncementsPage() {
   };
 
   const handleSend = async () => {
-    if (!title.trim() || !message.trim()) {
+    if (!title.trim() || !announcementText(message)) {
       showAlert("error", "Announcement Title and Message are required.");
       return;
     }
@@ -404,17 +406,10 @@ export default function AdminAnnouncementsPage() {
 
             {/* Message Body */}
             <div>
-              <label htmlFor="announcement-message" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+              <label id="announcement-message-label" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                 Message Content
               </label>
-              <textarea
-                id="announcement-message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                rows={4}
-                placeholder="Message content"
-                className="w-full text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#00B0FF]/25 focus:border-[#00B0FF] transition-all font-medium placeholder-slate-400 resize-y"
-              />
+              <RichTextEditor value={message} onChange={setMessage} ariaLabel="Announcement message" />
             </div>
 
             {/* Link */}
@@ -646,7 +641,7 @@ export default function AdminAnnouncementsPage() {
                       </span>
                     </div>
                     <p className="text-slate-500 leading-normal text-[10px] mb-2 break-words">
-                      {message.trim() || "Draft notification message body..."}
+                      {announcementText(message) || "Draft notification message body..."}
                     </p>
 
                     <div className="flex items-center justify-between text-[9px] text-slate-400 font-semibold">
@@ -714,7 +709,7 @@ export default function AdminAnnouncementsPage() {
                         {new Date(b.sentAt).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed line-clamp-2">{b.message}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed line-clamp-2">{announcementText(b.message)}</p>
                     <div className="flex items-center gap-3 mt-1.5 flex-wrap">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">To: {targetLabel}</span>
                       <span className="text-[10px] text-slate-300">·</span>

@@ -11,14 +11,14 @@ export async function previewMarketingContacts(req: Request, res: Response) {
     let parsed: ReturnType<typeof parseMarketingContactsCsv>;
     try { parsed = parseMarketingContactsCsv(req.file.buffer.toString('utf8').replace(/^\uFEFF/, '')); }
     catch (error) { res.status(400).json({ message: error instanceof Error ? error.message : 'Unable to read this CSV.' }); return; }
-    const existing = await MarketingSubscriber.find({ email: { $in: parsed.contacts.map((contact) => contact.email) } }).select('email status').lean();
-    const existingByEmail = new Map(existing.map((contact) => [contact.email, contact.status]));
+    const existing = await MarketingSubscriber.find({ email: { $in: parsed.contacts.map((contact) => contact.email) } }).select('email status campaignOnlyFor').lean();
+    const existingByEmail = new Map(existing.map((contact) => [contact.email, contact]));
     let alreadySubscribed = 0;
     let suppressed = 0;
     for (const contact of parsed.contacts) {
-        const status = existingByEmail.get(contact.email);
-        if (status === 'subscribed') alreadySubscribed += 1;
-        else if (status === 'declined' || status === 'unsubscribed') suppressed += 1;
+        const prior = existingByEmail.get(contact.email);
+        if (prior?.status === 'subscribed' && !prior.campaignOnlyFor?.length) alreadySubscribed += 1;
+        else if (prior?.status === 'declined' || prior?.status === 'unsubscribed') suppressed += 1;
     }
     const importable = parsed.contacts.length - alreadySubscribed - suppressed;
     res.json({
@@ -40,8 +40,15 @@ export async function listMarketingContacts(req: Request, res: Response) {
     const sortBy = typeof req.query.sortBy === 'string' && sortableFields.includes(req.query.sortBy) ? req.query.sortBy : 'email';
     const sortDirection = req.query.sortDirection === 'desc' ? -1 : 1;
     const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const query: Record<string, unknown> = {};
-    if (escapedSearch) query.$or = [{ email: new RegExp(escapedSearch, 'i') }, { name: new RegExp(escapedSearch, 'i') }];
+    const campaignId = typeof req.query.campaignId === 'string' && Types.ObjectId.isValid(req.query.campaignId) ? req.query.campaignId : '';
+    const query: Record<string, unknown> = {
+        $and: [
+            campaignId
+                ? { $or: [{ campaignOnlyFor: { $exists: false } }, { campaignOnlyFor: new Types.ObjectId(campaignId) }] }
+                : { campaignOnlyFor: { $exists: false } },
+            ...(escapedSearch ? [{ $or: [{ email: new RegExp(escapedSearch, 'i') }, { name: new RegExp(escapedSearch, 'i') }] }] : []),
+        ],
+    };
     if (status) query.status = status;
     const [contacts, total] = await Promise.all([
         MarketingSubscriber.find(query).select('email name status source consentImportedAt changedAt').sort({ [sortBy]: sortDirection, _id: 1 }).skip(offset).limit(limit).lean(),
@@ -83,11 +90,12 @@ export async function importMarketingContacts(req: Request, res: Response) {
 
     const importedAt = new Date();
     const emails = parsed.contacts.map((contact) => contact.email);
-    const existing = await MarketingSubscriber.find({ email: { $in: emails } }).select('email name status').lean();
+    const existing = await MarketingSubscriber.find({ email: { $in: emails } }).select('email name status campaignOnlyFor').lean();
     const existingByEmail = new Map(existing.map((contact) => [contact.email, contact]));
     const newContacts = parsed.contacts.filter((contact) => !existingByEmail.has(contact.email));
     const unknownContacts = parsed.contacts.filter((contact) => existingByEmail.get(contact.email)?.status === 'unknown');
-    const nameOps = parsed.contacts.filter((contact) => contact.name && existingByEmail.get(contact.email)?.status === 'subscribed' && !existingByEmail.get(contact.email)?.name);
+    const scopedSubscribed = parsed.contacts.filter((contact) => existingByEmail.get(contact.email)?.status === 'subscribed' && existingByEmail.get(contact.email)?.campaignOnlyFor?.length);
+    const nameOps = parsed.contacts.filter((contact) => contact.name && existingByEmail.get(contact.email)?.status === 'subscribed' && !existingByEmail.get(contact.email)?.campaignOnlyFor?.length && !existingByEmail.get(contact.email)?.name);
 
     if (newContacts.length) {
         try {
@@ -114,6 +122,14 @@ export async function importMarketingContacts(req: Request, res: Response) {
             },
         })), { ordered: false });
     }
+    if (scopedSubscribed.length) {
+        await MarketingSubscriber.bulkWrite(scopedSubscribed.map((contact) => ({
+            updateOne: {
+                filter: { email: contact.email, status: 'subscribed', campaignOnlyFor: { $exists: true } },
+                update: { $set: { ...(contact.name ? { name: contact.name } : {}), source: 'legacy_import', consentSource: 'legacy_import', consentEvidence: evidence, consentImportedAt: importedAt, consentImportedBy: new Types.ObjectId(req.user!.id), changedAt: importedAt }, $unset: { campaignOnlyFor: 1 } },
+            },
+        })), { ordered: false });
+    }
     if (nameOps.length) {
         await MarketingSubscriber.bulkWrite(nameOps.map((contact) => ({
             updateOne: {
@@ -125,14 +141,13 @@ export async function importMarketingContacts(req: Request, res: Response) {
 
     const results = await MarketingSubscriber.find({ email: { $in: emails } }).select('email status').lean();
     const finalByEmail = new Map(results.map((contact) => [contact.email, contact.status]));
-    const initialStatus = new Map(existing.map((contact) => [contact.email, contact.status]));
+    const initialGlobalSubscribed = new Set(existing.filter((contact) => contact.status === 'subscribed' && !contact.campaignOnlyFor?.length).map((contact) => contact.email));
     let imported = 0;
     let alreadySubscribed = 0;
     let suppressed = 0;
     for (const contact of parsed.contacts) {
-        const before = initialStatus.get(contact.email);
         const after = finalByEmail.get(contact.email);
-        if (after === 'subscribed' && before === 'subscribed') alreadySubscribed += 1;
+        if (after === 'subscribed' && initialGlobalSubscribed.has(contact.email)) alreadySubscribed += 1;
         else if (after === 'subscribed') imported += 1;
         else suppressed += 1;
     }

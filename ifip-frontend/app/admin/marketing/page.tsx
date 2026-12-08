@@ -81,6 +81,12 @@ export default function MarketingCampaignsPage() {
   const [manualContactName, setManualContactName] = useState("");
   const [manualConsentDate, setManualConsentDate] = useState("");
   const [manualConsentConfirmed, setManualConsentConfirmed] = useState(false);
+  const [campaignCsvContacts, setCampaignCsvContacts] = useState<{ email: string; name: string }[]>([]);
+  const [campaignCsvName, setCampaignCsvName] = useState("");
+  const [campaignCsvSummary, setCampaignCsvSummary] = useState<{ invalid: number; duplicates: number } | null>(null);
+  const [campaignCsvError, setCampaignCsvError] = useState("");
+  const [campaignConsentConfirmed, setCampaignConsentConfirmed] = useState(false);
+  const [campaignEvidence, setCampaignEvidence] = useState("These contacts opted in to this specific campaign");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState("");
@@ -174,13 +180,14 @@ export default function MarketingCampaignsPage() {
     }
     if (!audienceMode) { setError("Choose a campaign audience before saving."); return; }
     const subscriberIds = Object.keys(selectedAudience);
-    if (audienceMode === "selected" && !subscriberIds.length && !manualContacts.length) { setError("Select or manually add at least one consented contact for this campaign."); return; }
+    if (audienceMode === "selected" && !subscriberIds.length && !manualContacts.length && !campaignCsvContacts.length) { setError("Select or add at least one consented contact for this campaign."); return; }
     if (manualContacts.length && !manualConsentConfirmed) { setError("Confirm that each manually entered contact has opted in before saving this campaign."); return; }
+    if (campaignCsvContacts.length && (!campaignConsentConfirmed || !campaignEvidence.trim())) { setError("Confirm consent and describe its source for the campaign-specific CSV contacts."); return; }
     setSaving(true);
     try {
-      const result = await createMarketingCampaign({ name, subject, message, attachments: campaignAttachments, batchSize: Number(batchSize), audienceMode, excludeRegistered, ...(audienceMode === "selected" ? { subscriberIds, ...(manualContacts.length ? { manualContacts, manualConsentConfirmed, ...(manualConsentDate ? { manualConsentDate } : {}) } : {}) } : {}) });
+      const result = await createMarketingCampaign({ name, subject, message, attachments: campaignAttachments, batchSize: Number(batchSize), audienceMode, excludeRegistered, ...(audienceMode === "selected" ? { subscriberIds, ...(manualContacts.length ? { manualContacts, manualConsentConfirmed, ...(manualConsentDate ? { manualConsentDate } : {}) } : {}), ...(campaignCsvContacts.length ? { campaignContacts: campaignCsvContacts, campaignConsentConfirmed, campaignEvidence: campaignEvidence.trim() } : {}) } : {}) });
       const { campaign } = result;
-      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch(""); setManualContacts([]); setManualContactEmail(""); setManualContactName(""); setManualConsentDate(""); setManualConsentConfirmed(false);
+      setCampaigns((items) => [campaign, ...items]); setName(""); setSubject(""); setMessage(""); setCampaignAttachments([]); setAttachmentPreviewId(""); setBatchSize(""); setAudienceMode(""); setExcludeRegistered(false); setSelectedAudience({}); setAudienceSearch(""); setManualContacts([]); setManualContactEmail(""); setManualContactName(""); setManualConsentDate(""); setManualConsentConfirmed(false); setCampaignCsvContacts([]); setCampaignCsvName(""); setCampaignCsvSummary(null); setCampaignConsentConfirmed(false);
       setNotice(`Campaign saved with ${campaign.total} recipients${result.manualContactsAdded ? `, including ${result.manualContactsAdded} manually entered contact${result.manualContactsAdded === 1 ? "" : "s"}` : ""}${result.excludedRegistered ? `; ${result.excludedRegistered} paid full learners excluded` : ""}.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save the campaign."); }
     finally { setSaving(false); }
@@ -306,10 +313,10 @@ export default function MarketingCampaignsPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load marketing contacts."); }
     finally { setContactsLoading(false); }
   };
-  const loadAudienceContacts = async (offset: number, search = audienceSearch, limit = audienceLimit, sortBy = audienceSortBy, sortDirection = audienceSortDirection) => {
+  const loadAudienceContacts = async (offset: number, search = audienceSearch, limit = audienceLimit, sortBy = audienceSortBy, sortDirection = audienceSortDirection, campaignId = editingAudienceCampaignId) => {
     setAudienceLoading(true);
     try {
-      const result = await listMarketingContacts(offset, limit, search, "subscribed", sortBy, sortDirection, true);
+      const result = await listMarketingContacts(offset, limit, search, "subscribed", sortBy, sortDirection, true, campaignId);
       setAudienceContacts(result.contacts); setAudienceTotal(result.total); setAudienceOffset(result.offset);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load subscribed contacts."); }
     finally { setAudienceLoading(false); }
@@ -331,12 +338,28 @@ export default function MarketingCampaignsPage() {
     setManualContacts((current) => [...current, { email, name: contactName }]);
     setManualContactEmail(""); setManualContactName(""); setError("");
   };
+  const selectCampaignCsv = async (file?: File) => {
+    setCampaignCsvError("");
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".csv") || file.size > 5 * 1024 * 1024) { setCampaignCsvError("Choose a CSV file no larger than 5 MB."); return; }
+    try {
+      const parsed = parseMarketingContactsCsv((await file.text()).replace(/^\uFEFF/, ""));
+      if (!parsed.contacts.length) { setCampaignCsvError("The CSV has no valid email addresses."); return; }
+      if (parsed.contacts.length > 100) { setCampaignCsvError("A campaign-specific upload can include up to 100 contacts."); return; }
+      const existingEmails = new Set([...manualContacts.map((contact) => contact.email), ...Object.values(selectedAudience).map((contact) => contact.email.trim().toLowerCase())]);
+      if (parsed.contacts.some((contact) => existingEmails.has(contact.email))) { setCampaignCsvError("The CSV includes an email already added to this audience. Remove the duplicate before uploading."); return; }
+      setCampaignCsvContacts(parsed.contacts.map(({ email, name }) => ({ email, name })));
+      setCampaignCsvName(file.name);
+      setCampaignCsvSummary({ invalid: parsed.invalidRows.length, duplicates: parsed.duplicates });
+      setCampaignConsentConfirmed(false);
+    } catch (reason) { setCampaignCsvError(reason instanceof Error ? reason.message : "Unable to read this CSV."); }
+  };
   const openCampaignAudienceEditor = async (campaign: MarketingCampaign) => {
     setEditingAudienceCampaignId(campaign.id); setEditingAudienceLoading(true); setError("");
     try {
       const [audience] = await Promise.all([
         getMarketingCampaignAudience(campaign.id),
-        loadAudienceContacts(0, "", audienceLimit, audienceSortBy, audienceSortDirection),
+        loadAudienceContacts(0, "", audienceLimit, audienceSortBy, audienceSortDirection, campaign.id),
       ]);
       setEditingAudienceIds(audience.selectedIds); setLockedAudienceIds(audience.lockedIds);
     } catch (reason) { setEditingAudienceCampaignId(""); setError(reason instanceof Error ? reason.message : "Unable to load this campaign's editable audience."); }
@@ -526,14 +549,14 @@ export default function MarketingCampaignsPage() {
               <input required maxLength={250} value={subject} onChange={(event) => setSubject(event.target.value)} className={`min-h-11 w-full rounded-lg border border-[#aebdd0] px-3 font-normal ${focus}`} />
             </label>
           </div>
-          <label className="block space-y-1 text-sm font-medium">Message
-            <RichTextEditor value={message} onChange={setMessage} onInsertReady={captureFlyerInserter} onPasteImage={(file, position) => { void addCampaignAttachments([file], position); }} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
-              <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label="Attach flyer or document" disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
-                <HiOutlinePaperClip className="size-4" aria-hidden="true" /> Attach
+          <div className="space-y-1 text-sm font-medium"><span className="block">Message</span>
+            <RichTextEditor value={message} onChange={setMessage} ariaLabel="Campaign message" onInsertReady={captureFlyerInserter} onPasteImage={(file, position) => { void addCampaignAttachments([file], position); }} onRemoveFlyer={removeInlineFlyer} toolbarAddon={<>
+              <button type="button" title="Attach flyer or document. Oversized images are compressed automatically; 5 MB total limit." aria-label={uploadingAttachment ? "Uploading attachment" : "Attach flyer or document"} disabled={uploadingAttachment || saving} onMouseDown={(event) => event.preventDefault()} onClick={() => attachmentInputRef.current?.click()} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 ${focus}`}>
+                {uploadingAttachment ? <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-[#12617e]" /> : <HiOutlinePaperClip className="size-4" aria-hidden="true" />} {uploadingAttachment ? "Uploading…" : "Attach"}
               </button>
               <input ref={attachmentInputRef} type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.docx,image/jpeg,image/png,image/gif,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={uploadingAttachment || saving} onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void addCampaignAttachments(files); }} className="sr-only" aria-label="Choose flyer or document files" />
             </>} />
-          </label>
+          </div>
         </section>
         {!editingCampaignId && <section aria-labelledby="campaign-audience-heading" className="space-y-3 border-t border-[#e4e9ef] pt-5">
           <div>
@@ -610,6 +633,23 @@ export default function MarketingCampaignsPage() {
               <label className="block max-w-xs space-y-1 text-xs font-medium text-[#465a74]">Consent date (optional)<input type="date" max={new Date().toISOString().slice(0, 10)} value={manualConsentDate} onChange={(event) => setManualConsentDate(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm font-normal ${focus}`} /></label>
               <label className="flex cursor-pointer items-start gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950"><input type="checkbox" checked={manualConsentConfirmed} onChange={(event) => setManualConsentConfirmed(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" /><span><strong>Consent confirmed.</strong> Each contact opted in to IFIP marketing emails.</span></label>
             </>}
+            <div className="space-y-3 border-t border-[#e1e7ee] pt-3">
+              <div><h4 className="text-sm font-semibold text-[#101f3f]">Upload contacts for this campaign</h4><p className="mt-1 text-xs leading-relaxed text-[#536a85]">CSV needs an email column and may include a name column. Up to 100 contacts and 5 MB. New or unknown addresses will be limited to this campaign. Existing shared subscriptions keep their current preference.</p></div>
+              <label className="block space-y-1 text-xs font-medium text-[#465a74]">Campaign contact CSV
+                <input type="file" accept=".csv,text/csv" disabled={saving} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectCampaignCsv(file); }} className={`block min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 py-2 text-sm font-normal ${focus}`} />
+              </label>
+              {campaignCsvError && <p role="alert" className="text-sm text-red-700">{campaignCsvError}</p>}
+              {!!campaignCsvContacts.length && <>
+                <p role="status" className="text-sm text-[#344b68]"><strong>{campaignCsvName}</strong>: {campaignCsvContacts.length} valid unique contacts. {campaignCsvSummary?.invalid ?? 0} invalid rows and {campaignCsvSummary?.duplicates ?? 0} duplicate rows skipped.</p>
+                <ul className="max-h-32 space-y-1 overflow-auto text-xs text-[#465a74]" aria-label="Campaign-only contact preview">{campaignCsvContacts.slice(0, 8).map((contact) => <li key={contact.email}>{contact.name ? `${contact.name} · ` : ""}{contact.email}</li>)}</ul>
+                <label className="block space-y-1 text-xs font-medium text-[#465a74]">Consent source
+                  <input required maxLength={500} value={campaignEvidence} onChange={(event) => setCampaignEvidence(event.target.value)} className={`min-h-10 w-full rounded-lg border border-[#aebdd0] px-3 text-sm font-normal ${focus}`} />
+                  <span className="font-normal">Where these contacts opted in to this campaign.</span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950"><input type="checkbox" checked={campaignConsentConfirmed} onChange={(event) => setCampaignConsentConfirmed(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#101f3f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]" /><span><strong>Consent confirmed.</strong> Every address in this CSV opted in to this specific campaign. New or unknown contacts will be limited to this campaign.</span></label>
+                <button type="button" onClick={() => { setCampaignCsvContacts([]); setCampaignCsvName(""); setCampaignCsvSummary(null); setCampaignConsentConfirmed(false); }} className={`min-h-9 rounded border border-[#aebdd0] px-3 text-xs font-semibold ${focus}`}>Remove uploaded contacts</button>
+              </>}
+            </div>
           </section>
           </>}
         </div>}

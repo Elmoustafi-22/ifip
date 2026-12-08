@@ -223,8 +223,8 @@ export const verifyApplicantOtp = async (req: Request, res: Response) => {
         applicant.emailVerified = true;
     }
     // Save the optional choice only after email ownership has been verified.
-    const priorMarketingPreference = await MarketingSubscriber.findOne({ email }).select('status changedAt');
-    applicant.marketingConsent = marketingConsent === true || priorMarketingPreference?.status === 'subscribed';
+    const priorMarketingPreference = await MarketingSubscriber.findOne({ email }).select('status changedAt campaignOnlyFor');
+    applicant.marketingConsent = marketingConsent === true || (priorMarketingPreference?.status === 'subscribed' && !priorMarketingPreference.campaignOnlyFor?.length);
     applicant.marketingConsentAt = marketingConsent === true ? new Date() : priorMarketingPreference?.changedAt ?? new Date();
     if (marketingConsent || !priorMarketingPreference || priorMarketingPreference.status === 'unknown') {
         await MarketingSubscriber.findOneAndUpdate({ email }, {

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events';
+import { announcementPlainText } from '../utils/announcementMessage.js';
 import { Types } from 'mongoose';
 import { Notification } from '../models/Notification.js';
 import { User } from '../models/User.js';
@@ -517,6 +518,7 @@ notificationEmitter.on('partner.reviewed', async ({ email, companyName, contactP
 
 notificationEmitter.on('admin.broadcast', async ({ targetType, targetCohortId, targetEmail, title, message, notificationType, link, expiresAt, cohortPhase }) => {
     try {
+        const notificationMessage = announcementPlainText(message);
         if (targetType === 'individual') {
             if (!targetEmail) return;
             const emailLower = targetEmail.trim().toLowerCase();
@@ -528,7 +530,7 @@ notificationEmitter.on('admin.broadcast', async ({ targetType, targetCohortId, t
                 await Notification.create({
                     userId: user._id,
                     title,
-                    message,
+                    message: notificationMessage,
                     type: notificationType || 'info',
                     link: link || '/dashboard',
                     expiresAt: expiresAt || null,
@@ -586,7 +588,7 @@ notificationEmitter.on('admin.broadcast', async ({ targetType, targetCohortId, t
                 const notifications = recipientUserIds.map(userId => ({
                     userId,
                     title,
-                    message,
+                    message: notificationMessage,
                     type: notificationType || 'info',
                     link: link || '/dashboard',
                     expiresAt: expiresAt || null,
