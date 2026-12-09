@@ -1,5 +1,11 @@
 # IFIP modernization progress
 
+## OTP CORS preflight diagnosis
+
+- A production screenshot showed `OPTIONS /api/v1/applicants/start` rejected by CORS with HTTP 500. That preflight cannot reach the OTP handler, Redis, or email queue. The screenshot did not show its Origin, so it cannot establish that the rejected request came from the affected applicant; the current source already allows `https://ifip.nextif.org`.
+- On 9 December 2026, added Origin to the request-result log for the OTP route and a compact `cors_origin_denied` log with request ID, route, method, and Origin. Rejected origins now return 403 instead of a generic 500 stack. Backend TypeScript and `git diff --check` passed locally; production Origin and an affected browser request remain unverified.
+- Added the exact `https://www.ifip.nextif.org` origin to the allowlist at the user's request. The deployed environment and a browser preflight from that host remain to be checked.
+
 ## Automatic OTP delivery status
 
 - On 9 December 2026, added a signed OutboxStack webhook at `POST /api/v1/webhooks/outbox`. OTP sends carry `applicant_otp` metadata and the request ID; signed sent, delivered, deferred, bounced, suppressed, failed, and complaint events create idempotent audit entries for the applicant email. The superadmin Audit Logs page labels and filters those outcomes. A suppressed or failed status returned at queue time also creates an audit entry and does not tell the applicant the code was sent. Webhook retries use the provider event ID to avoid duplicate entries; unrelated email events are ignored. Neither the OTP nor its hash is included in the webhook audit entries.

@@ -46,6 +46,7 @@ app.use((req, res, next) => {
         res.setHeader('X-Request-Id', requestId);
         res.once('close', () => console.info(JSON.stringify({
             event: 'request_result', requestId, route: req.path, method: req.method,
+            ...(req.path === '/api/v1/applicants/start' ? { origin: req.headers.origin ?? null } : {}),
             status: res.statusCode, completed: res.writableFinished, durationMs: Date.now() - started,
         })));
     }
@@ -68,6 +69,7 @@ const allowedOrigins = Array.from(
         [
             env.CLIENT_URL,
             'https://ifip.nextif.org',
+            'https://www.ifip.nextif.org',
             'https://www.nextif.org',
             'https://nextif.org',
             'http://localhost:3000',
@@ -129,7 +131,9 @@ app.use(
                 // ignore invalid origin URLs and reject below
             }
 
-            return callback(new Error('Not allowed by CORS'));
+            return callback(Object.assign(new Error('Not allowed by CORS'), {
+                statusCode: 403, code: 'CORS_ORIGIN_DENIED',
+            }));
         },
         credentials: true,
         exposedHeaders: ['X-Request-Id'],
