@@ -1406,16 +1406,15 @@ export const reviewJobApplication = async (req: Request, res: Response) => {
         if (partnerNotes !== undefined) application.partnerNotes = partnerNotes;
         await application.save();
 
-        const user = await User.findById(application.userId).select('fullName email').lean();
+        const user = await User.findById(application.userId).select('fullName').lean();
 
-        notificationEmitter.emit('jobApplication.reviewed', {
-            userId: application.userId.toString(),
-            userEmail: (user as any)?.email,
-            userName: (user as any)?.fullName || 'Participant',
-            jobTitle: opening.title,
-            partnerOrgName: org.name,
-            action,
-        });
+        if (action === 'not_selected') {
+            notificationEmitter.emit('jobApplication.reviewed', {
+                userId: application.userId.toString(),
+                jobTitle: opening.title,
+                partnerOrgName: org.name,
+            });
+        }
 
         await logAction(
             req,

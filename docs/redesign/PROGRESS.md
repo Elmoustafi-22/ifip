@@ -1,5 +1,10 @@
 # IFIP modernization progress
 
+## Partner shortlist notifications
+
+- On 9 December 2026, removed the participant in-app notification when a partner shortlists a job applicant. Shortlisting still saves the application status and audit action. Marking an applicant not selected still creates the existing in-app notification; interview scheduling keeps its separate notification flow.
+- Verification: `node node_modules/typescript/bin/tsc --noEmit --incremental false` from `ifip-backend` and `git diff --check` passed. No database-backed or rendered notification check was run; staging behavior remains unverified.
+
 ## Email sender identity
 
 - Changed the OutboxStack display name used by campaign and admissions emails from “IFIP Admissions” to “IFIP Team” on 8 December 2026. The sender address and branded email body are unchanged. Gmail's sender avatar is controlled by the sender account or domain BIMI setup, outside the email HTML and current dashboard controls; no external account or DNS setting was changed.

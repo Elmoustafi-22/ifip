@@ -1493,23 +1493,19 @@ notificationEmitter.on('jobApplication.interview_scheduled', async ({
 
 /**
  * jobApplication.reviewed
- * Emitted when partner reviews an applicant (shortlisted / not_selected).
- * In-app alert to candidate.
+ * Emitted when partner marks an applicant not selected.
+ * In-app alert to candidate; shortlisting remains an internal partner action.
  */
 notificationEmitter.on('jobApplication.reviewed', async ({
-    userId, userEmail, userName, jobTitle, partnerOrgName, action
+    userId, jobTitle, partnerOrgName
 }) => {
     try {
         const userObjId = new Types.ObjectId(userId as string);
-        const isShortlisted = action === 'shortlisted';
-
         await Notification.create({
             userId: userObjId,
-            title: isShortlisted ? 'Application Shortlisted' : 'Application Update',
-            message: isShortlisted
-                ? `Congratulations! You have been shortlisted for "${jobTitle}" at ${partnerOrgName}.`
-                : `Thank you for applying for "${jobTitle}" at ${partnerOrgName}. They have chosen to proceed with other candidates at this time.`,
-            type: isShortlisted ? 'success' : 'info',
+            title: 'Application Update',
+            message: `Thank you for applying for "${jobTitle}" at ${partnerOrgName}. They have chosen to proceed with other candidates at this time.`,
+            type: 'info',
             link: '/dashboard/job-openings',
         });
     } catch (err) {
