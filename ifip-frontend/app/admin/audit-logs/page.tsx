@@ -62,6 +62,14 @@ const ACTION_COLORS: Record<string, string> = {
   USER_LOGIN: "bg-sky-50 text-sky-700 border border-sky-100",
   ADMIN_LOGIN: "bg-indigo-50 text-indigo-700 border border-indigo-100",
   APPLICATION_START: "bg-teal-50 text-teal-700 border border-teal-100",
+  OTP_REQUEST_INITIATED: "bg-amber-50 text-amber-700 border border-amber-100",
+  OTP_EMAIL_SENT: "bg-sky-50 text-sky-700 border border-sky-100",
+  OTP_EMAIL_DELIVERED: "bg-green-50 text-green-700 border border-green-100",
+  OTP_EMAIL_DELAYED: "bg-amber-50 text-amber-700 border border-amber-100",
+  OTP_EMAIL_BOUNCED: "bg-red-50 text-red-700 border border-red-100",
+  OTP_EMAIL_FAILED: "bg-red-50 text-red-700 border border-red-100",
+  OTP_EMAIL_COMPLAINED: "bg-red-50 text-red-700 border border-red-100",
+  OTP_EMAIL_SUPPRESSED: "bg-red-50 text-red-700 border border-red-100",
   OTP_VERIFIED: "bg-cyan-50 text-cyan-700 border border-cyan-100",
   APPLICATION_SUBMIT: "bg-violet-50 text-violet-700 border border-violet-100",
   PAYMENT_INITIATED: "bg-orange-50 text-orange-700 border border-orange-100",
@@ -106,6 +114,14 @@ const ACTION_LABELS: Record<string, string> = {
   USER_LOGIN: "User Login",
   ADMIN_LOGIN: "Admin Login",
   APPLICATION_START: "Application Started",
+  OTP_REQUEST_INITIATED: "OTP Request Initiated",
+  OTP_EMAIL_SENT: "OTP Email Sent",
+  OTP_EMAIL_DELIVERED: "OTP Email Delivered",
+  OTP_EMAIL_DELAYED: "OTP Email Delayed",
+  OTP_EMAIL_BOUNCED: "OTP Email Bounced",
+  OTP_EMAIL_FAILED: "OTP Email Failed",
+  OTP_EMAIL_COMPLAINED: "OTP Email Complaint",
+  OTP_EMAIL_SUPPRESSED: "OTP Email Suppressed",
   OTP_VERIFIED: "OTP Verified",
   APPLICATION_SUBMIT: "Application Submitted",
   PAYMENT_INITIATED: "Payment Initiated",
@@ -279,6 +295,14 @@ export default function AdminAuditLogsPage() {
                 <option value="USER_PROFILE_UPDATE">Account Profile Updated</option>
               </optgroup>
               <optgroup label="─── Application & Payment Events">
+                <option value="OTP_REQUEST_INITIATED">OTP Request Initiated</option>
+                <option value="OTP_EMAIL_SENT">OTP Email Sent</option>
+                <option value="OTP_EMAIL_DELIVERED">OTP Email Delivered</option>
+                <option value="OTP_EMAIL_DELAYED">OTP Email Delayed</option>
+                <option value="OTP_EMAIL_BOUNCED">OTP Email Bounced</option>
+                <option value="OTP_EMAIL_FAILED">OTP Email Failed</option>
+                <option value="OTP_EMAIL_COMPLAINED">OTP Email Complaint</option>
+                <option value="OTP_EMAIL_SUPPRESSED">OTP Email Suppressed</option>
                 <option value="APPLICATION_START">Application Started</option>
                 <option value="OTP_VERIFIED">OTP Verified</option>
                 <option value="APPLICATION_SUBMIT">Application Submitted</option>

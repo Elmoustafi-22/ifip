@@ -29,6 +29,7 @@ import resourceRoutes from './routes/resourceRoutes.js';
 import jobOpeningRoutes from './routes/jobOpeningRoutes.js';
 import { otpEmailLimiter } from './middleware/otpEmailLimiter.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { handleOutboxWebhook } from './controllers/outboxWebhookController.js';
 
 const app = express();
 
@@ -134,6 +135,9 @@ app.use(
         exposedHeaders: ['X-Request-Id'],
     })
 );
+
+// Signature verification needs the exact bytes, before the JSON body parser.
+app.post('/api/v1/webhooks/outbox', express.raw({ type: 'application/json', limit: '64kb' }), handleOutboxWebhook);
 
 app.use(
     express.json({

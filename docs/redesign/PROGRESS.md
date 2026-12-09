@@ -1,5 +1,31 @@
 # IFIP modernization progress
 
+## Automatic OTP delivery status
+
+- On 9 December 2026, added a signed OutboxStack webhook at `POST /api/v1/webhooks/outbox`. OTP sends carry `applicant_otp` metadata and the request ID; signed sent, delivered, deferred, bounced, suppressed, failed, and complaint events create idempotent audit entries for the applicant email. The superadmin Audit Logs page labels and filters those outcomes. A suppressed or failed status returned at queue time also creates an audit entry and does not tell the applicant the code was sent. Webhook retries use the provider event ID to avoid duplicate entries; unrelated email events are ignored. Neither the OTP nor its hash is included in the webhook audit entries.
+- Verification: `node --import tsx tests/outbox-otp-webhook.mjs` passed signed delivery, delay, duplicate, unrelated-mail, and invalid-signature fixtures. `node --import tsx tests/registration-availability.mjs`, backend/frontend no-emit TypeScript, and `git diff --check` passed. Real provider events and inbox placement were not tested.
+- Activation: deploy this backend and dashboard change, configure `OUTBOX_WEBHOOK_SECRET` on the backend, and register `https://api.ifip.nextif.org/api/v1/webhooks/outbox` in OutboxStack for `message.sent`, `message.delivered`, `message.deferred`, `message.bounced`, `message.suppressed`, `message.failed`, and `message.complained`. Verify a signed provider test event and a test OTP in staging before production use. The account secret and provider webhook registration are not configured by this local change. Older OTP emails have no `applicant_otp` metadata and will not produce these audit events. “Delivered” means recipient-server acceptance, not Inbox placement; Spam cannot be determined by this webhook.
+
+## OTP Redis and provider trace
+
+- On 9 December 2026, added `otp_redis_stored` and `otp_redis_store_failed` logs with the request ID and email after the Redis write, without logging the OTP or its hash. The OutboxStack message ID now appears in `otp_email_queued` and the `APPLICATION_START` audit description, allowing a queued OTP to be located in the provider's message history. Redis stores only the OTP hash for the configured expiry; provider queue acceptance still does not prove recipient delivery.
+- Verification: `node --import tsx tests/registration-availability.mjs`, backend `node node_modules/typescript/bin/tsc --noEmit --incremental false`, and `git diff --check` passed locally. No live Redis or OutboxStack request was made. Automatic delivery-event ingestion and inbox placement reporting are not implemented.
+
+## OTP email queue confirmation
+
+- On 9 December 2026, changed applicant OTP start to await OutboxStack queue acceptance before responding “Verification code sent.” The OTP email sender now propagates queue errors; the route returns 502 with a retry/support message on failure and logs `otp_email_queued` or `otp_email_queue_failed` with the request ID and email. The existing `APPLICATION_START` audit description now says the email was queued, not delivered. No OTP value is logged. Provider acceptance does not establish inbox delivery.
+- Verification: `node --import tsx tests/registration-availability.mjs` passed, including a new failed-queue case and saved-applicant recovery; backend `node node_modules/typescript/bin/tsc --noEmit --incremental false` and `git diff --check` passed. Production OutboxStack delivery, recipient spam/bounce status, and mobile network behavior remain unverified.
+
+## Unconfirmed OTP request guidance
+
+- On 9 December 2026, revised the applicant email-verification screen shown after a request has no confirmed response. It now directs the applicant to check Inbox and Spam, use the existing resend action after its countdown, or email support; the code field remains available if a delayed code arrives. No OTP timing, delivery, or rate-limit behavior changed.
+- Verification: frontend `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` passed. Targeted ESLint on `app/apply/page.tsx` reported the same five errors and fifteen warnings already documented for this page, outside the edited copy. `git diff --check` passed. Live mobile network and email-provider behavior remain unverified.
+
+## OTP request initiation logging
+
+- On 9 December 2026, added a structured `otp_request_initiated` server log with the validated email and request ID at the start of the applicant OTP handler. The superadmin Audit Logs page now shows and filters a distinct `OTP_REQUEST_INITIATED` action with the email, before availability, Redis, or email delivery checks. No OTP value is logged. CORS-blocked, rate-limited, and invalid requests do not reach this handler and therefore do not produce this email-specific event; the existing request-result log still records the route and response status.
+- Verification: backend and frontend TypeScript passed. Targeted audit-page ESLint exited 1 on two pre-existing `react-hooks/set-state-in-effect` findings at lines 155 and 176, outside the new labels and filter option. `git diff --check` passed. Production log collection and dashboard persistence remain unverified.
+
 ## Partner shortlist notifications
 
 - On 9 December 2026, removed the participant in-app notification when a partner shortlists a job applicant. Shortlisting still saves the application status and audit action. Marking an applicant not selected still creates the existing in-app notification; interview scheduling keeps its separate notification flow.

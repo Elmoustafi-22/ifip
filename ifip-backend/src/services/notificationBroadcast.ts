@@ -116,11 +116,13 @@ export async function isUserEmailEnabledByEmail(email: string): Promise<boolean>
 
 // Define listener contracts
 
-notificationEmitter.on('otp.requested', async ({ email, otp }) => {
+notificationEmitter.on('otp.requested', async ({ email, otp, requestId, completed }) => {
     try {
-        await sendOtpEmail(email, otp);
+        const result = await sendOtpEmail(email, otp, requestId);
+        completed(undefined, result?.id, result?.status);
     } catch (err) {
         console.error('[Event:otp.requested] Error:', err);
+        completed(err);
     }
 });
 

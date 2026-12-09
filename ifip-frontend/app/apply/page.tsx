@@ -1062,8 +1062,8 @@ export default function ApplyPage() {
           setOtpSent(true);
           setCodeDeliveryUncertain(true);
           setResendCooldown(60);
-          setVerificationNotice("If a verification code arrives, enter it below.");
-          setErrorMsg("Unable to confirm whether your code was sent. If it arrives, enter it below. If it does not arrive, request a new code when the resend timer ends.");
+          setVerificationNotice("We could not confirm the code request. Check your email or use Resend code after the countdown.");
+          setErrorMsg("We couldn't confirm your code request. Check your inbox and spam folder. If no code arrives, use Resend code below when the countdown ends.");
           return;
         }
         setRegisteredEmail(err instanceof Error && "apiCode" in err && (err.apiCode === "EMAIL_ALREADY_REGISTERED" || err.apiCode === "APPLICATION_ALREADY_EXISTS"));
@@ -1677,11 +1677,12 @@ export default function ApplyPage() {
                 </div>
                 <h1 id="verify-heading" ref={availabilityHeading} tabIndex={-1} className={entryHeading}>Verify your email</h1>
                 <p className={`${entryCopy} mt-3 mb-5 min-[681px]:mb-6`}>
-                  {otpSent ? (codeDeliveryUncertain ? "If a code arrives, enter it for:" : "Enter the six-digit code sent to:") : "We’ll email you a six-digit code."}
+                  {otpSent ? (codeDeliveryUncertain ? "Check for a code for:" : "Enter the six-digit code sent to:") : "We’ll email you a six-digit code."}
                 </p>
                 {errorMsg && (
                   <div role="alert" className="mb-4 rounded-lg border border-error bg-error-container px-4 py-3 text-sm text-on-error-container">
                     <p>{errorMsg}</p>
+                    {codeDeliveryUncertain && <a href="mailto:ifip.program@gmail.com?subject=IFIP%20verification%20code%20help" className={`mt-2 inline-flex min-h-11 items-center font-semibold text-secondary hover:text-primary ${entryFocus}`}>Email IFIP support</a>}
                     {registeredEmail && <Link href="/login" className={`mt-2 inline-flex min-h-11 items-center font-semibold text-secondary hover:text-primary ${entryFocus}`}>Sign in</Link>}
                   </div>
                 )}

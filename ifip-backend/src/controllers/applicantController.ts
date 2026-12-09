@@ -36,6 +36,18 @@ export const getCohortStatus = async (req: Request, res: Response) => {
 export const startApplication = async (req: Request, res: Response) => {
     const rawEmail = req.body.email || '';
     const email = rawEmail.trim().toLowerCase();
+    const requestId = res.getHeader('X-Request-Id');
+
+    console.info(JSON.stringify({ event: 'otp_request_initiated', requestId, email }));
+    await logRawAction({
+        userId: '000000000000000000000000',
+        userEmail: email,
+        userRole: 'applicant',
+        action: 'OTP_REQUEST_INITIATED',
+        description: 'Verification code requested; delivery not yet confirmed.',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+    });
 
     // A saved applicant may regain access by email even after intake closes.
     // Checkout still validates the current cohort and its remaining capacity.
@@ -127,13 +139,39 @@ export const startApplication = async (req: Request, res: Response) => {
     // Store OTP hash in Redis — if this fails, we must NOT tell the user the code was sent
     try {
         await redisClient.set(otpKey, hash, { EX: otpExpiryMinutes * 60 });
+        console.info(JSON.stringify({ event: 'otp_redis_stored', requestId, email, expiresInSeconds: otpExpiryMinutes * 60 }));
     } catch (redisErr: any) {
-        console.error(`[startApplication] Redis SET failed for ${email}:`, redisErr?.message ?? redisErr);
+        console.error(JSON.stringify({ event: 'otp_redis_store_failed', requestId, email, reason: redisErr?.message ?? String(redisErr) }));
         res.status(503).json({ message: 'Verification service temporarily unavailable. Please try again in a moment.' });
         return;
     }
 
-    notificationEmitter.emit('otp.requested', { email, otp: code });
+    let providerMessageId: string | undefined;
+    try {
+        const providerResult = await new Promise<{ messageId?: string; status?: string }>((resolve, reject) => {
+            const handled = notificationEmitter.emit('otp.requested', {
+                email, otp: code, requestId,
+                completed: (error?: unknown, messageId?: string, status?: string) =>
+                    error ? reject(error) : resolve({ messageId, status }),
+            });
+            if (!handled) reject(new Error('OTP delivery handler unavailable'));
+        });
+        providerMessageId = providerResult.messageId;
+        if (providerResult.status === 'suppressed' || providerResult.status === 'failed') {
+            await logRawAction({
+                userId: '000000000000000000000000', userEmail: email, userRole: 'applicant',
+                action: providerResult.status === 'suppressed' ? 'OTP_EMAIL_SUPPRESSED' : 'OTP_EMAIL_FAILED',
+                description: `Outbox message ${providerMessageId ?? 'unknown'}: ${providerResult.status}`,
+                ipAddress: req.ip, userAgent: req.headers['user-agent'],
+            });
+            throw new Error(`OTP email ${providerResult.status}`);
+        }
+        console.info(JSON.stringify({ event: 'otp_email_queued', requestId, email, providerMessageId }));
+    } catch {
+        console.error(JSON.stringify({ event: 'otp_email_queue_failed', requestId, email }));
+        res.status(502).json({ message: 'We could not send your verification code. Please try again later or contact IFIP support.' });
+        return;
+    }
 
     // Audit — APPLICATION_START (fire-and-forget)
     // req.ip is now the real client IP thanks to app.set('trust proxy', 1)
@@ -143,7 +181,7 @@ export const startApplication = async (req: Request, res: Response) => {
         userEmail: email,
         userRole: 'applicant',
         action: 'APPLICATION_START',
-        description: `New application started for "${email}" — OTP sent`,
+        description: `Verification email queued for "${email}"${providerMessageId ? ` (Outbox message ${providerMessageId})` : ''}`,
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
     });

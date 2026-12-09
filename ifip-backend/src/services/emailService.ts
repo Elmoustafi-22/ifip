@@ -25,7 +25,7 @@ export async function sendMarketingEmail(to: string, subject: string, html: stri
     }, { idempotencyKey });
 }
 
-const send = async (to: string, subject: string, html: string, senderName: string = EMAIL_SENDERS.DEFAULT, reportFailure = false) => {
+const send = async (to: string, subject: string, html: string, senderName: string = EMAIL_SENDERS.DEFAULT, reportFailure = false, metadata?: Record<string, string>) => {
     // Transactional emails are separate from campaign preferences. Marketing messages
     // carry their own authenticated unsubscribe links and List-Unsubscribe headers.
     const unsubscribeBlock = `
@@ -35,15 +35,17 @@ const send = async (to: string, subject: string, html: string, senderName: strin
     const htmlWithFooter = html + unsubscribeBlock;
 
     try {
-        await outbox.send({
+        const result = await outbox.send({
             from: env.EMAIL_FROM,
             fromName: senderName,
             replyTo: env.EMAIL_REPLY_TO,
             to,
             subject,
             html: htmlWithFooter,
+            ...(metadata ? { metadata } : {}),
         });
         if (!reportFailure) console.log(`[EmailService] Queued email "${subject}" to ${to} (${senderName})`);
+        return result;
     } catch (err: unknown) {
         if (reportFailure) throw err;
         console.error(`[EmailService] Failed to queue email "${subject}" to ${to}:`, err instanceof Error ? err.message : err);
@@ -74,7 +76,7 @@ const wrapperStyle = "background-color: #FFF9EF; padding: 40px 16px; font-family
 const cardStyle = "max-width: 600px; margin: 0 auto; bg-color: #FFFFFF; background-color: #FFFFFF; border: 1px solid #E7E2D8; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,6,102,0.03);";
 const contentContainerStyle = "padding: 40px 32px;";
 
-export const sendOtpEmail = async (to: string, otp: string) => {
+export const sendOtpEmail = async (to: string, otp: string, requestId?: string) => {
     const formattedCode = otp;
 
     const html = `
@@ -135,7 +137,8 @@ export const sendOtpEmail = async (to: string, otp: string) => {
     </div>
     `;
 
-    await send(to, 'Verify Your Application — IFIP', html, EMAIL_SENDERS.ADMISSIONS);
+    return send(to, 'Verify Your Application — IFIP', html, EMAIL_SENDERS.ADMISSIONS, true,
+        { kind: 'applicant_otp', ...(requestId ? { request_id: requestId } : {}) });
 };
 
 export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPaid = false) => {

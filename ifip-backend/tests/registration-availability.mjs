@@ -17,7 +17,7 @@ const { default: router } = await import('../src/routes/cohortRoutes.ts');
 const statusHandler = router.stack.find(layer => layer.route?.path === '/registration-status').route.stack[0].handle;
 const id = new mongoose.Types.ObjectId();
 let cohort, enrolled = 0, reserved = 0, failLookup = false, existingUser = false, existingApplicant = false, redisFailure = false, paused = false;
-let otpWrites = 0, emails = 0;
+let otpWrites = 0, emails = 0, emailFailure = false;
 const query = value => ({ session: async () => value });
 Cohort.findOne = filter => {
   assert.equal(filter.status, 'upcoming');
@@ -50,11 +50,11 @@ RegistrationNotice.findOne = async () => paused ? { message: 'Applications are t
 AuditLog.create = async () => ({});
 redisClient.set = async () => { if (redisFailure) throw new Error('Fixture Redis failure'); otpWrites++; };
 notificationEmitter.removeAllListeners('otp.requested');
-notificationEmitter.on('otp.requested', () => { emails++; });
+notificationEmitter.on('otp.requested', ({ completed }) => { emails++; completed(emailFailure ? new Error('Fixture email failure') : undefined); });
 async function call(handler) {
   let status = 200, body;
   await handler({ body: {email:' Applicant@example.invalid '}, headers: {} }, {
-    set() { return this; }, status(value) { status=value; return this; },
+    set() { return this; }, getHeader() { return 'fixture-request'; }, status(value) { status=value; return this; },
     json(value) { body=value; return this; },
   });
   return {status,body};
@@ -114,3 +114,9 @@ redisFailure=true;
 assert.equal((await call(startApplication)).status,503);
 assert.equal(otpWrites,4); assert.equal(emails,4);
 console.log('PASS registered email, database failure and Redis failure do not issue OTP');
+redisFailure=false;
+emailFailure=true;
+const failedDelivery = await call(startApplication);
+assert.equal(failedDelivery.status,502);
+assert.match(failedDelivery.body.message,/could not send/i);
+console.log('PASS failed email queue does not claim the code was sent');
