@@ -19,6 +19,7 @@ import {
     sendSetPasswordEmail,
     sendPasswordChangedAlert,
     sendAdminEnrollmentDigest,
+    sendAdminTransferProofSubmittedEmail,
     sendCohortWelcomeEmail,
     sendAdminCohortCreatedEmail,
     sendAssessmentGradedEmail,
@@ -181,6 +182,37 @@ notificationEmitter.on('application.enrolled', async ({ user, application }) => 
         }
     } catch (err) {
         console.error('[Event:application.enrolled] Error:', err);
+    }
+});
+
+notificationEmitter.on('bankTransfer.proof_submitted', async ({ reference }: { reference: string }) => {
+    try {
+        const admins = await User.find({ role: { $in: ['admin', 'superadmin'] } })
+            .select('_id email emailNotificationsEnabled');
+        if (admins.length === 0) return;
+
+        try {
+            await Notification.insertMany(admins.map(admin => ({
+                userId: admin._id,
+                title: 'Bank Transfer Proof Submitted',
+                message: `Payment proof for IFIP reference ${reference} is ready for review. Confirm the bank credit before approval.`,
+                type: 'info',
+                link: '/admin/payments',
+            })));
+        } catch (error) {
+            console.error('[Event:bankTransfer.proof_submitted] In-app notification failed:', error instanceof Error ? error.name : 'unknown error');
+        }
+
+        const emailResults = await Promise.allSettled(admins
+            .filter(admin => admin.email && admin.emailNotificationsEnabled !== false)
+            .map(admin => sendAdminTransferProofSubmittedEmail(admin.email, reference)));
+        for (const result of emailResults) {
+            if (result.status === 'rejected') {
+                console.error('[Event:bankTransfer.proof_submitted] Admin email failed:', result.reason instanceof Error ? result.reason.name : 'unknown error');
+            }
+        }
+    } catch (error) {
+        console.error('[Event:bankTransfer.proof_submitted] Alert failed:', error instanceof Error ? error.name : 'unknown error');
     }
 });
 

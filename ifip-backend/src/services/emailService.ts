@@ -891,6 +891,19 @@ export const sendAdminEnrollmentDigest = async (to: string, newStudentCount: num
     await send(to, 'Admin Notice: New Enrollments Logged — IFIP', html, EMAIL_SENDERS.ADMIN);
 };
 
+export const sendAdminTransferProofSubmittedEmail = (to: string, reference: string) => send(
+    to,
+    'Bank transfer proof submitted — IFIP',
+    `<div style="${wrapperStyle}"><div style="${cardStyle}"><div style="${contentContainerStyle}">
+        <h1 style="font-family: Georgia, serif; color: #000666;">Bank transfer proof submitted</h1>
+        <p>Payment proof for IFIP reference <strong>${escapeAnnouncementHtml(reference)}</strong> is ready for review.</p>
+        <p>Open Admin → Payments → Bank transfers. Confirm the settled bank credit before approving the payment.</p>
+        <p><a href="${env.CLIENT_URL}/admin/payments">Open Payments</a></p>
+    </div></div></div>`,
+    EMAIL_SENDERS.ADMIN,
+    true,
+);
+
 export const renderCustomBroadcastEmail = (title: string, message: string) => {
     const html = `
     <div style="${wrapperStyle}">

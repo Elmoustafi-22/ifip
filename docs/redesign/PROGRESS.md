@@ -1,5 +1,10 @@
 # IFIP modernization progress
 
+## Bank transfer proof submission alerts
+
+- Authorized by the user's 9 December 2026 request. After a bank transfer proof is saved as under review, both applicant upload and staff attachment of emailed proof emit an alert. All admins and superadmins receive an in-app notification linked to Admin → Payments; those with email notifications enabled also receive an email. The alert includes the IFIP payment reference and review instruction, with no receipt or bank details. Email failure does not undo the saved proof or prevent an in-app alert attempt.
+- Verification: `node node_modules/typescript/bin/tsc --noEmit --incremental false` in `ifip-backend` and `git diff --check` passed. An isolated MongoDB submission and OutboxStack test-mode send were not run; no live email was sent. Deployment and production delivery remain unverified.
+
 ## OTP CORS preflight diagnosis
 
 - A production screenshot showed `OPTIONS /api/v1/applicants/start` rejected by CORS with HTTP 500. That preflight cannot reach the OTP handler, Redis, or email queue. The screenshot did not show its Origin, so it cannot establish that the rejected request came from the affected applicant; the current source already allows `https://ifip.nextif.org`.

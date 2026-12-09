@@ -14,6 +14,7 @@ import { checkCohortCapacity } from './paymentController.js';
 import { paymentReadySchema } from '../validators/applicantValidators.js';
 import { logAction } from '../utils/auditLogger.js';
 import { sendSetPasswordEmail } from '../services/emailService.js';
+import { notificationEmitter } from '../services/notificationBroadcast.js';
 
 const proofInput = z.object({ bankReference: z.string().trim().min(3).max(120), transferDate: z.iso.date() });
 const approvalInput = z.object({ proofId: z.uuid(), bankCreditId: z.string().trim().min(3).max(120), settledDate: z.iso.date(),
@@ -88,6 +89,7 @@ function submitProof(source: 'upload' | 'email') {
         }, $unset: { 'bankTransfer.feedback': 1 } }, { sort: { createdAt: -1 }, returnDocument: 'after' }).select('-transferReceipt');
         if (!payment) { res.status(409).json({ message: 'This transfer is no longer accepting proof.' }); return; }
         if (source === 'email') await logAction(req, 'TRANSFER_EMAIL_PROOF', 'Attached emailed bank transfer evidence.', { targetId: String(payment._id), targetType: 'Payment' });
+        notificationEmitter.emit('bankTransfer.proof_submitted', { reference: payment.providerRef });
         res.json({ transfer: publicTransfer(payment) });
     };
 }
