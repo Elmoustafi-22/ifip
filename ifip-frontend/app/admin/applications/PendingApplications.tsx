@@ -63,6 +63,23 @@ function pendingPayment(applicant: PendingApplicant) {
     ?? applicant.paymentAttempts.find(payment => payment.status === "pending");
 }
 
+function hasSignedDeclaration(applicant: PendingApplicant) {
+  return applicant.declaration?.confirmed === true && Boolean(applicant.declaration.signature?.trim());
+}
+
+function DeclarationStatus({ applicant }: { applicant: PendingApplicant }) {
+  const signed = hasSignedDeclaration(applicant);
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${signed
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+      {signed ? <HiOutlineCheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
+        : <HiOutlineExclamationTriangle className="h-3.5 w-3.5" aria-hidden="true" />}
+      {signed ? "Declaration signed" : "Declaration not signed"}
+    </span>
+  );
+}
+
 export default function PendingApplications() {
   const reminderJob = useReminderJob();
   const { selectedCohortId, setSelectedCohortId, cohorts } = useContext(AdminCohortContext);
@@ -258,7 +275,7 @@ export default function PendingApplications() {
 
   useEffect(() => {
     fetchApplicants();
-  }, [page, limit, appliedSearch, country, step, hasPaymentAttempt, reminderStatus, work]);
+  }, [page, limit, appliedSearch, country, step, hasPaymentAttempt, reminderStatus, work, selectedCohortId]);
 
   function changePage(nextPage = 1) {
     setSelectedApplicantIds([]);
@@ -852,6 +869,7 @@ export default function PendingApplications() {
                               style={{ width: `${(applicant.currentStep / 7) * 100}%` }}
                             />
                           </div>
+                          <DeclarationStatus applicant={applicant} />
                         </div>
                       </td>
 
@@ -924,6 +942,8 @@ export default function PendingApplications() {
                       <span className="text-xs text-slate-600">{STEP_LABELS[applicant.currentStep]}</span>
                     </div>
                   </div>
+
+                  <DeclarationStatus applicant={applicant} />
 
                   <div className="border-t border-slate-100 pt-2.5">{renderApplicantActions(applicant)}</div>
                 </div>
@@ -1253,13 +1273,13 @@ export default function PendingApplications() {
                     </Link>
                   ) : activeIntake && selectedApplicant.manualPaymentCohortId && selectedApplicant.manualPaymentCohortId !== activeIntake._id ? (
                     <p className="text-xs text-slate-600">Prepare a current-cohort draft before recording this offline payment.</p>
-                  ) : selectedApplicant.declaration?.confirmed && selectedApplicant.declaration.signature?.trim() ? (
+                  ) : hasSignedDeclaration(selectedApplicant) ? (
                     <button onClick={() => openManualPaymentModal(selectedApplicant)}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666]">Record offline payment</button>
                   ) : <p className="text-xs text-slate-600">Offline enrollment requires the applicant’s signed declaration.</p>}
                   {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && pendingPayment(selectedApplicant) &&
                     <p className="text-xs text-slate-600">Review the older pending payment before preparing a current-cohort draft.</p>}
-                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && !pendingPayment(selectedApplicant) && selectedApplicant.declaration?.confirmed && selectedApplicant.declaration.signature?.trim() &&
+                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && !pendingPayment(selectedApplicant) && hasSignedDeclaration(selectedApplicant) &&
                     <button type="button" disabled={preparingCurrentCohort} onClick={() => void prepareCurrentCohort(selectedApplicant)}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666] disabled:opacity-50">
                       {preparingCurrentCohort ? "Preparing…" : `Prepare for ${activeIntake.name}`}
@@ -1552,6 +1572,20 @@ export default function PendingApplications() {
                           {selectedApplicant.levyAcknowledged ? "Yes" : "No"}
                         </div>
                       </div>
+                    </div>
+                    <div className="border-t border-slate-200 pt-3 space-y-2 text-xs">
+                      <div className="font-semibold text-slate-800">Declaration</div>
+                      <DeclarationStatus applicant={selectedApplicant} />
+                      {hasSignedDeclaration(selectedApplicant) ? (
+                        <div className="space-y-1 text-slate-700">
+                          <p>Signature entered: <span className="font-semibold break-words">{selectedApplicant.declaration?.signature?.trim()}</span></p>
+                          {selectedApplicant.declaration?.date && (
+                            <p>Date recorded: {new Date(selectedApplicant.declaration.date).toLocaleDateString("en-NG", { dateStyle: "medium" })}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-slate-600">Ask the applicant to complete the declaration before recording an offline payment.</p>
+                      )}
                     </div>
                     {selectedApplicant.motivation?.whyApplying && (
                       <div className="text-xs pt-2">

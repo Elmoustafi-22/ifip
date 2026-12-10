@@ -17,7 +17,9 @@ The pending-applicant reminder composer preview is tracked separately as MKT-02 
 
 ## Current Status
 
+- **Pending-applicant declaration status implemented locally, 10 December 2026.** Signed/not-signed labels appear in the desktop list, mobile cards and detail drawer using the saved confirmation and signature. The drawer shows entered signature details and the next step when missing. See [verification](PROGRESS.md#returning-unfinished-applicants-and-offline-enrollment).
 - **Returning unfinished applicants and admin-assisted offline enrollment implemented locally, 10 December 2026.** Verified entry to a new intake creates a cohort-specific draft while preserving the prior draft; admins can prepare the current draft from an old signed application, then use the existing offline receipt flow. See [verification and rollout gates](PROGRESS.md#returning-unfinished-applicants-and-offline-enrollment).
+- **Current-cohort offline enrollment isolated verification passed, 10 December 2026.** OTP handoff, signed admin preparation, old pending-payment rejection, fixture receipt upload, current USD amount, and one enrollment passed against a disposable MongoDB replica set. Vercel reports success and the public Render health endpoint is healthy; confirm Render's running commit and the production `(email, cohortId)` index before using the live admin action. See [verification and rollout gates](PROGRESS.md#returning-unfinished-applicants-and-offline-enrollment).
 
 - **Saved campaign form-opt-in refresh implemented locally, 10 December 2026.** Admins can preview and append newer registration-form opt-ins to Draft, Ready, or Completed campaigns without resetting recipient history. See [MKT-06](marketing/EMAIL_MARKETING_TASK.md#mkt-06--refresh-saved-campaigns-with-new-form-opt-ins) and [verification](PROGRESS.md#saved-campaign-form-opt-in-refresh).
 
