@@ -39,6 +39,7 @@ export interface IApplicant extends Document {
     isPaid?: boolean;
     expiresAt?: Date;
     cohortId?: Types.ObjectId;
+    supersededByCohortId?: Types.ObjectId;
     checkoutStartedAt?: Date;
     transferHoldUntil?: Date;
     lastReminderSentAt?: Date;
@@ -90,6 +91,7 @@ const applicantSchema = new Schema<IApplicant>(
         isPaid: { type: Boolean, default: false },
         expiresAt: { type: Date, required: false },
         cohortId: { type: Schema.Types.ObjectId, ref: 'Cohort' },
+        supersededByCohortId: { type: Schema.Types.ObjectId, ref: 'Cohort' },
         checkoutStartedAt: Date,
         transferHoldUntil: Date,
         lastReminderSentAt: Date,

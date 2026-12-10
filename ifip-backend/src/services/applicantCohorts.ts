@@ -1,10 +1,26 @@
 import type { ClientSession, Types } from 'mongoose';
 import { Applicant, type IApplicant } from '../models/Applicants.js';
-import { Payment } from '../models/Payments.js';
+import { Payment, type IPayment } from '../models/Payments.js';
+import { logRawAction } from '../utils/auditLogger.js';
 
 export async function pendingPaymentOnAnotherDraft(email: string, currentApplicantId: Types.ObjectId | string, session: ClientSession | null = null) {
     const otherIds = await Applicant.find({ email, _id: { $ne: currentApplicantId } }).distinct('_id').session(session);
     return otherIds.length ? Payment.exists({ applicantId: { $in: otherIds }, status: 'pending' }).session(session) : null;
+}
+
+export async function markSupersededPaymentForReconciliation(payment: IPayment) {
+    if (payment.status !== 'success') return false;
+    const draft = await Applicant.findById(payment.applicantId).select('email supersededByCohortId');
+    if (!draft?.supersededByCohortId) return false;
+    const marked = await Payment.updateOne({ _id: payment._id, status: 'success', reconciliationReason: { $ne: 'superseded_cohort' } },
+        { $set: { reconciliationReason: 'superseded_cohort' } });
+    if (marked.modifiedCount) await logRawAction({
+        userId: String(draft._id), userEmail: draft.email, userRole: 'applicant',
+        action: 'PAYMENT_RECONCILIATION_REQUIRED',
+        description: 'An older-cohort payment was confirmed after current-cohort enrollment; review the additional credit before taking further action.',
+        targetId: String(payment._id), targetType: 'Payment',
+    });
+    return true;
 }
 
 export async function createCurrentCohortDraft(source: IApplicant, cohortId: Types.ObjectId, keepDeclaration: boolean) {

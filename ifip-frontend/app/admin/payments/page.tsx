@@ -655,6 +655,8 @@ function PaymentRecords({ cohortId, linkedPayment, linkFailed }: {
                     <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
                       {drawerPayment.reconciliationReason === "late_success"
                         ? "Review required. The provider confirmed a charge after this attempt was closed."
+                        : drawerPayment.reconciliationReason === "superseded_cohort"
+                        ? "Review required. This older-cohort payment was confirmed after a newer enrollment. Reconcile the additional payment; do not enroll the older draft."
                         : "Review required. The provider confirmation differs from the stored payment details."}
                     </p>
                   )}

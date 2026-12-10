@@ -30,7 +30,7 @@ import { renderCustomBroadcastEmail, sendAdminInvitationEmail, sendSetPasswordEm
 import { logAction, logRawAction } from '../utils/auditLogger.js';
 import { executeApplicationSubmission } from './applicantController.js';
 import { checkCohortCapacity, getActiveRegistrationCohort, verifyPaystackPaymentForAdmin } from './paymentController.js';
-import { createCurrentCohortDraft, pendingPaymentOnAnotherDraft } from '../services/applicantCohorts.js';
+import { createCurrentCohortDraft, markSupersededPaymentForReconciliation } from '../services/applicantCohorts.js';
 import { paymentReadySchema } from '../validators/applicantValidators.js';
 import { validateWeekForCohort, countContentBeyondWeek, MAX_TOTAL_WEEKS } from '../utils/cohortWeeks.js';
 import { CohortWaitlistDelivery } from '../models/CohortWaitlistDelivery.js';
@@ -1752,7 +1752,9 @@ export const resolvePayment = async (req: Request, res: Response) => {
         if (status === 'success') {
             // Check whether an Application already exists to avoid double-processing
             const existingApp = await Application.exists({ paymentId: payment._id });
-            if (!existingApp) {
+            if (await markSupersededPaymentForReconciliation(payment)) {
+                payment.reconciliationReason = 'superseded_cohort';
+            } else if (!existingApp) {
                 try {
                     await executeApplicationSubmission(payment.applicantId, payment._id);
                     console.log(`[AdminResolve] executeApplicationSubmission completed for payment ${payment._id}`);
@@ -1889,8 +1891,8 @@ export const prepareCurrentCohortApplicant = async (req: Request, res: Response)
         res.status(409).json({ message: 'This applicant already has a current-cohort application.' }); return;
     }
     const sourceIds = await Applicant.find({ email: source.email }).distinct('_id');
-    if (await Payment.exists({ applicantId: { $in: sourceIds }, status: { $in: ['pending', 'success'] } })) {
-        res.status(409).json({ message: 'Review existing payment records for this email before preparing a current-cohort draft.' }); return;
+    if (await Payment.exists({ applicantId: { $in: sourceIds }, status: 'success' })) {
+        res.status(409).json({ message: 'Review the existing successful payment for this email before preparing a current-cohort draft.' }); return;
     }
     const draft = currentDraft ?? await createCurrentCohortDraft(source, cohort._id as Types.ObjectId, true);
     if (!draft.declaration?.confirmed || !draft.declaration.signature?.trim()) {
@@ -1899,7 +1901,7 @@ export const prepareCurrentCohortApplicant = async (req: Request, res: Response)
         draft.currentStep = Math.max(draft.currentStep, source.currentStep);
         await draft.save();
     }
-    await logAction(req, 'ADMIN_CURRENT_COHORT_DRAFT_PREPARED', 'Prepared a current-cohort draft from a verified prior draft; signed declaration retained.', { targetId: String(draft._id), targetType: 'Applicant' });
+    await logAction(req, 'ADMIN_CURRENT_COHORT_DRAFT_PREPARED', 'Prepared a current-cohort draft from a verified prior draft; signed declaration retained and historical pending attempts left for reconciliation.', { targetId: String(draft._id), targetType: 'Applicant' });
     res.json({ applicantId: String(draft._id), cohortId: String(cohort._id), cohortName: cohort.name });
 };
 
@@ -1927,8 +1929,9 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
         if (!paymentReadySchema.safeParse(applicant.toObject()).success) {
             throw new ManualPaymentConflict('Complete the applicant profile and signed declaration before enrollment.');
         }
-        if (await pendingPaymentOnAnotherDraft(applicant.email, applicant._id as Types.ObjectId)) {
-            throw new ManualPaymentConflict('Review the older pending payment for this email before recording a new one.');
+        const otherDraftIds = await Applicant.find({ email: applicant.email, _id: { $ne: applicant._id } }).distinct('_id');
+        if (otherDraftIds.length && await Payment.exists({ applicantId: { $in: otherDraftIds }, status: 'success' })) {
+            throw new ManualPaymentConflict('Review the existing successful payment for this email before recording another.');
         }
         if (!applicant.declaration?.confirmed || !applicant.declaration.signature?.trim()) {
             throw new ManualPaymentConflict('The applicant must sign their declaration before enrollment.');
@@ -1997,8 +2000,9 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
             if (await Payment.exists({ applicantId, status: 'pending' }).session(session)) {
                 throw new ManualPaymentConflict('Resolve the existing pending payment from Admin Payments before recording another.');
             }
-            if (await pendingPaymentOnAnotherDraft(current.email, current._id as Types.ObjectId, session)) {
-                throw new ManualPaymentConflict('Review the older pending payment for this email before recording a new one.');
+            const historicalDraftIds = await Applicant.find({ email: current.email, _id: { $ne: current._id } }).distinct('_id').session(session);
+            if (historicalDraftIds.length && await Payment.exists({ applicantId: { $in: historicalDraftIds }, status: 'success' }).session(session)) {
+                throw new ManualPaymentConflict('Review the existing successful payment for this email before recording another.');
             }
 
             current.cohortId ??= (await getActiveRegistrationCohort(session))?._id;
@@ -2020,6 +2024,10 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
                 manualPaymentNotes: notes || undefined,
                 recordedByAdminId: req.user?.id,
             }], { session, ordered: true });
+            if (current.cohortId) {
+                await Applicant.updateMany({ _id: { $in: historicalDraftIds }, cohortId: { $ne: current.cohortId } },
+                    { $set: { supersededByCohortId: current.cohortId } }, { session });
+            }
             return payment._id;
         });
 

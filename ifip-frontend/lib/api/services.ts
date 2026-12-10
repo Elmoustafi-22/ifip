@@ -1853,7 +1853,7 @@ export interface AdminPayment {
   flutterwaveVerification?: Record<string, unknown>;
   fallbackFromRef?: string;
   fallbackReason?: 'currency_unavailable' | 'paystack_auth_rejected';
-  reconciliationReason?: 'verification_mismatch' | 'late_success';
+  reconciliationReason?: 'verification_mismatch' | 'late_success' | 'superseded_cohort';
   createdAt: string;
   updatedAt: string;
 }

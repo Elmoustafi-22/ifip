@@ -17,7 +17,7 @@ import { paymentInitiateSchema, paymentReadySchema } from '../validators/applica
 import { env } from '../config/env.js';
 import { getLevyAmounts } from '../models/LevyPricing.js';
 import { executeApplicationSubmission } from './applicantController.js';
-import { pendingPaymentOnAnotherDraft } from '../services/applicantCohorts.js';
+import { markSupersededPaymentForReconciliation, pendingPaymentOnAnotherDraft } from '../services/applicantCohorts.js';
 import { logRawAction } from '../utils/auditLogger.js';
 
 import { checkCohortCapacity } from '../services/registrationAvailability.js';
@@ -229,6 +229,7 @@ export const initiatePayment = async (req: Request, res: Response) => {
 
 async function completePaidRegistration(payment: IPayment) {
     if (payment.status !== 'success') return undefined;
+    if (await markSupersededPaymentForReconciliation(payment)) return undefined;
     const applicant = await Applicant.findById(payment.applicantId);
     if (!applicant || (applicant.declaration?.confirmed && applicant.declaration.signature)) {
         try {

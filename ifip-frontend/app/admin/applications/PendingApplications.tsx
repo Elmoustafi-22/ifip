@@ -172,13 +172,13 @@ export default function PendingApplications() {
     setManualPaymentModalOpen(true);
   };
   const prepareCurrentCohort = async (applicant: PendingApplicant) => {
-    if (!window.confirm(`Prepare a new draft for the current cohort using ${applicant.fullName || applicant.email}'s saved details and signed declaration? The previous draft will remain available.`)) return;
+    if (!window.confirm(`Prepare a new draft for the current cohort using ${applicant.fullName || applicant.email}'s saved details and signed declaration? The previous draft and its pending payment attempts will remain for reconciliation.`)) return;
     setPreparingCurrentCohort(true);
     try {
       const result = await prepareCurrentCohortApplicant(applicant._id);
       setSelectedApplicant(null);
       setSelectedCohortId(result.cohortId);
-      showToast(`Current-cohort draft prepared. Find ${applicant.email} here before recording the offline payment.`, "success");
+      showToast(`Current-cohort draft prepared. Find ${applicant.email} here before recording the separate offline payment.`, "success");
     } catch (error) { showToast(error instanceof Error ? error.message : "Unable to prepare the current-cohort draft.", "error"); }
     finally { setPreparingCurrentCohort(false); }
   };
@@ -1266,26 +1266,30 @@ export default function PendingApplications() {
                 >
                   <HiOutlineEnvelope className="w-3.5 h-3.5" /> Compose Email
                 </button>
-                  {pendingPayment(selectedApplicant) ? (
+                  {pendingPayment(selectedApplicant) && (
                     <Link href={`/admin/payments?payment=${pendingPayment(selectedApplicant)!._id}`}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666]">
                       {pendingPayment(selectedApplicant)?.bankTransferReview ? "Review bank transfer" : "Review pending payment"}
                     </Link>
-                  ) : activeIntake && selectedApplicant.manualPaymentCohortId && selectedApplicant.manualPaymentCohortId !== activeIntake._id ? (
-                    <p className="text-xs text-slate-600">Prepare a current-cohort draft before recording this offline payment.</p>
-                  ) : hasSignedDeclaration(selectedApplicant) ? (
+                  )}
+                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id ? (
+                    hasSignedDeclaration(selectedApplicant) ? (
+                      <button type="button" disabled={preparingCurrentCohort} onClick={() => void prepareCurrentCohort(selectedApplicant)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666] disabled:opacity-50">
+                        {preparingCurrentCohort ? "Preparing…" : `Prepare for ${activeIntake.name}`}
+                      </button>
+                    ) : <p className="text-xs text-slate-600">Offline enrollment requires the applicant’s signed declaration.</p>
+                  ) : pendingPayment(selectedApplicant) ? null : hasSignedDeclaration(selectedApplicant) ? (
                     <button onClick={() => openManualPaymentModal(selectedApplicant)}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666]">Record offline payment</button>
                   ) : <p className="text-xs text-slate-600">Offline enrollment requires the applicant’s signed declaration.</p>}
-                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && pendingPayment(selectedApplicant) &&
-                    <p className="text-xs text-slate-600">Review the older pending payment before preparing a current-cohort draft.</p>}
-                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && !pendingPayment(selectedApplicant) && hasSignedDeclaration(selectedApplicant) &&
-                    <button type="button" disabled={preparingCurrentCohort} onClick={() => void prepareCurrentCohort(selectedApplicant)}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666] disabled:opacity-50">
-                      {preparingCurrentCohort ? "Preparing…" : `Prepare for ${activeIntake.name}`}
-                    </button>}
               </div>
             </div>
+            {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && pendingPayment(selectedApplicant) && (
+              <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+                Older payment attempts remain pending for separate reconciliation. Preparing the current-cohort draft does not mark them paid or failed.
+              </p>
+            )}
 
             {/* Tab Navigation */}
             <div className="flex border-b border-slate-200 bg-white text-xs font-semibold text-slate-600">

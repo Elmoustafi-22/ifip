@@ -42,7 +42,7 @@ export interface IPayment extends Document {
     checkoutManaged?: boolean;
     fallbackFromRef?: string;
     fallbackReason?: 'currency_unavailable' | 'paystack_auth_rejected';
-    reconciliationReason?: 'verification_mismatch' | 'late_success';
+    reconciliationReason?: 'verification_mismatch' | 'late_success' | 'superseded_cohort';
     bankTransfer?: BankTransfer;
     transferReceipt?: Buffer;
 }
@@ -76,7 +76,7 @@ const paymentSchema = new Schema<IPayment>(
         checkoutManaged: { type: Boolean, select: false },
         fallbackFromRef: { type: String },
         fallbackReason: { type: String, enum: ['currency_unavailable', 'paystack_auth_rejected'] },
-        reconciliationReason: { type: String, enum: ['verification_mismatch', 'late_success'] },
+        reconciliationReason: { type: String, enum: ['verification_mismatch', 'late_success', 'superseded_cohort'] },
         bankTransfer: {
             type: new Schema<BankTransfer>({
                 cohortId: { type: Schema.Types.ObjectId, ref: 'Cohort', required: true },

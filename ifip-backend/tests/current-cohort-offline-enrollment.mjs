@@ -22,14 +22,17 @@ globalThis.fetch = async () => new Response(JSON.stringify({ id: 'fixture-messag
   status: 202, headers: { 'content-type': 'application/json' },
 });
 
-const { prepareCurrentCohortApplicant, recordManualPaymentForApplicant } = await import('../src/controllers/adminController.ts');
+const { prepareCurrentCohortApplicant, recordManualPaymentForApplicant, resolvePayment } = await import('../src/controllers/adminController.ts');
 const { verifyApplicantOtp } = await import('../src/controllers/applicantController.ts');
+const { getPaymentStatus } = await import('../src/controllers/paymentController.ts');
+const { signPollingToken } = await import('../src/utils/jwt.ts');
 const { redisClient } = await import('../src/services/redisService.ts');
 const { createCurrentCohortDraft } = await import('../src/services/applicantCohorts.ts');
 const { Cohort } = await import('../src/models/Cohort.ts');
 const { Applicant } = await import('../src/models/Applicants.ts');
 const { Payment } = await import('../src/models/Payments.ts');
 const { Application } = await import('../src/models/Application.ts');
+const { AuditLog } = await import('../src/models/AuditLog.ts');
 const { User } = await import('../src/models/User.ts');
 const { default: cloudinary } = await import('../src/config/cloudinary.ts');
 cloudinary.uploader.upload_stream = (_options, completed) => new Writable({
@@ -64,7 +67,7 @@ const completeProfile = {
 
 try {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
-  await Promise.all([Cohort, Applicant, Payment, Application, User].map(model => model.init()));
+  await Promise.all([Cohort, Applicant, Payment, Application, AuditLog, User].map(model => model.init()));
   const oldCohort = await Cohort.create({ name: 'Previous', registrationStartDate: new Date(now - 60 * day), registrationEndDate: new Date(now - 30 * day) });
   const currentCohort = await Cohort.create({ name: 'Current', registrationStartDate: new Date(now - day), registrationEndDate: new Date(now + day), cohortCap: 10 });
   const source = await Applicant.create({ ...completeProfile, cohortId: oldCohort._id });
@@ -102,15 +105,17 @@ try {
   assert.equal((await prepare()).status, 200);
   assert.equal(await Applicant.countDocuments({ email: source.email, cohortId: currentCohort._id }), 1);
 
-  await Payment.create({ applicantId: source._id, providerRef: 'OLD-PENDING', amount: 3000, currency: 'USD', status: 'pending' });
-  assert.equal((await prepare()).status, 409);
+  await Payment.create(Array.from({ length: 12 }, (_, index) => ({
+    applicantId: source._id, cohortId: oldCohort._id,
+    providerRef: index ? `OLD-PENDING-${index + 1}` : 'OLD-PENDING',
+    amount: 3000, currency: 'USD', status: 'pending',
+  })));
+  assert.equal((await prepare()).status, 200);
   const record = reference => call(recordManualPaymentForApplicant, {
     params: { applicantId: fresh.id },
     file: { mimetype: 'application/pdf', buffer: Buffer.from('fixture receipt') },
     body: { amount: '35', currency: 'USD', reference, expectedCohortId: currentCohort.id },
   });
-  assert.equal((await record('CURRENT-REF')).status, 409);
-  await Payment.deleteOne({ providerRef: 'OLD-PENDING' });
   const enrolled = await record('CURRENT-REF');
   assert.equal(enrolled.status, 200, JSON.stringify(enrolled.body));
   assert.equal(String(enrolled.body.payment.cohortId), currentCohort.id);
@@ -120,9 +125,25 @@ try {
   assert.equal((await record('CURRENT-REF')).status, 200);
   assert.equal(await Payment.countDocuments({ applicantId: fresh._id, status: 'success' }), 1);
   assert.equal(await Application.countDocuments({ cohortId: currentCohort._id }), 1);
-  assert.ok(await Applicant.findById(source.id));
+  assert.equal(String((await Applicant.findById(source.id)).supersededByCohortId), currentCohort.id);
+  assert.equal(await Payment.countDocuments({ applicantId: source._id, status: 'pending' }), 12);
   assert.equal(await Applicant.findById(fresh.id), null);
-  console.log('PASS OTP current-cohort entry, prior draft preservation, signed admin preparation, pending payment guard, receipt upload, and idempotent current-fee enrollment');
+  await Payment.updateOne({ providerRef: 'OLD-PENDING' }, { $set: { status: 'success' } });
+  const late = await call(getPaymentStatus, {
+    params: { reference: 'OLD-PENDING' }, query: { token: signPollingToken('OLD-PENDING') },
+  });
+  assert.equal(late.status, 200);
+  assert.equal((await Payment.findOne({ providerRef: 'OLD-PENDING' })).reconciliationReason, 'superseded_cohort');
+  const adminResolved = await call(resolvePayment, {
+    params: { id: String((await Payment.findOne({ providerRef: 'OLD-PENDING-2' }))._id) },
+    body: { status: 'success', note: 'Fixture late confirmation', expectedCohortId: oldCohort.id },
+  });
+  assert.equal(adminResolved.status, 200, JSON.stringify(adminResolved.body));
+  assert.equal((await Payment.findOne({ providerRef: 'OLD-PENDING-2' })).reconciliationReason, 'superseded_cohort');
+  assert.equal(await AuditLog.countDocuments({ action: 'PAYMENT_RECONCILIATION_REQUIRED' }), 2);
+  assert.equal(await Application.countDocuments({ cohortId: oldCohort._id }), 0);
+  assert.equal(await Application.countDocuments({ cohortId: currentCohort._id }), 1);
+  console.log('PASS OTP current-cohort entry, signed admin preparation, historical pending preservation, receipt upload, single current-fee enrollment, and late old-cohort reconciliation');
 } finally {
   if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
