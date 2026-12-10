@@ -17,6 +17,7 @@ import { paymentInitiateSchema, paymentReadySchema } from '../validators/applica
 import { env } from '../config/env.js';
 import { getLevyAmounts } from '../models/LevyPricing.js';
 import { executeApplicationSubmission } from './applicantController.js';
+import { pendingPaymentOnAnotherDraft } from '../services/applicantCohorts.js';
 import { logRawAction } from '../utils/auditLogger.js';
 
 import { checkCohortCapacity } from '../services/registrationAvailability.js';
@@ -99,6 +100,9 @@ export const initiatePayment = async (req: Request, res: Response) => {
         if (existing) return { payment: existing, customerEmail: undefined };
         if (!applicant) throw new CheckoutRejected('Session expired — please resume via your email link.', 404);
         if (applicant.isPaid) throw new CheckoutRejected('Payment is already confirmed. Resume your application to submit it.', 409);
+        if (await pendingPaymentOnAnotherDraft(applicant.email, applicant._id as Types.ObjectId, session)) {
+            throw new CheckoutRejected('An earlier payment request needs review before starting a new one. Contact IFIP support.', 409);
+        }
 
         const validation = paymentInitiateSchema.safeParse(applicant.toObject());
         if (!validation.success) throw new CheckoutRejected('Application is incomplete. Please finish all sections before paying.');

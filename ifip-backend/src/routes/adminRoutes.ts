@@ -39,6 +39,7 @@ import {
     getAuditLogs,
     getRegistrationApplicants,
     getPendingApplicants,
+    prepareCurrentCohortApplicant,
     sendPendingApplicantReminder,
     sendBulkPendingApplicantReminders,
     uploadPendingApplicantCv,
@@ -222,6 +223,7 @@ router.post('/pending-applicants/bulk-remind-email', sendBulkPendingApplicantRem
 router.post('/pending-applicants/:applicantId/remind-email', sendPendingApplicantReminder);
 router.post('/pending-applicants/:applicantId/upload-cv', handleUpload('cv'), uploadPendingApplicantCv);
 router.post('/pending-applicants/:applicantId/record-manual-payment', requireAdminConfirmation, handleUpload('receipt'), recordManualPaymentForApplicant);
+router.post('/pending-applicants/:applicantId/prepare-current-cohort', requireAdminConfirmation, prepareCurrentCohortApplicant);
 
 // ── Payment Tracking & Resolution ────────────────────────────────────
 router.get('/payments', getAdminPayments);

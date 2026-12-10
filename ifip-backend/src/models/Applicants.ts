@@ -107,6 +107,10 @@ const applicantSchema = new Schema<IApplicant>(
     { timestamps: true }
 );
 
+applicantSchema.index({ email: 1, cohortId: 1 }, {
+    unique: true, partialFilterExpression: { cohortId: { $type: 'objectId' } },
+});
+
 // No TTL index — applicant documents are kept indefinitely until the cohort closes.
 // Deletion is handled manually by admins only.
 

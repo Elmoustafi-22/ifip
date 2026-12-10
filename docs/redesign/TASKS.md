@@ -17,6 +17,8 @@ The pending-applicant reminder composer preview is tracked separately as MKT-02 
 
 ## Current Status
 
+- **Returning unfinished applicants and admin-assisted offline enrollment implemented locally, 10 December 2026.** Verified entry to a new intake creates a cohort-specific draft while preserving the prior draft; admins can prepare the current draft from an old signed application, then use the existing offline receipt flow. See [verification and rollout gates](PROGRESS.md#returning-unfinished-applicants-and-offline-enrollment).
+
 - **Saved campaign form-opt-in refresh implemented locally, 10 December 2026.** Admins can preview and append newer registration-form opt-ins to Draft, Ready, or Completed campaigns without resetting recipient history. See [MKT-06](marketing/EMAIL_MARKETING_TASK.md#mkt-06--refresh-saved-campaigns-with-new-form-opt-ins) and [verification](PROGRESS.md#saved-campaign-form-opt-in-refresh).
 
 - **Bank transfer proof alerts implemented locally, 9 December 2026.** Saving an applicant upload or attaching emailed proof now triggers an in-app notification for admins and superadmins, plus email for those with email notifications enabled. See [verification and remaining checks](PROGRESS.md#bank-transfer-proof-submission-alerts).

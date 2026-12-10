@@ -1929,6 +1929,8 @@ export const recordManualPayment = async (
   );
   return data;
 };
+export const prepareCurrentCohortApplicant = async (applicantId: string): Promise<{ applicantId: string; cohortId: string; cohortName: string }> =>
+  (await authClient.post<{ applicantId: string; cohortId: string; cohortName: string }>(`/admin/pending-applicants/${applicantId}/prepare-current-cohort`)).data;
 
 export const adminBroadcastNotification = async (payload: {
   targetType: 'paid' | 'pending' | 'all_applicants' | 'individual';

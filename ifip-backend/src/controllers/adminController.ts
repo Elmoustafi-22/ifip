@@ -29,7 +29,9 @@ import { generateResumeToken } from '../services/tokenService.js';
 import { renderCustomBroadcastEmail, sendAdminInvitationEmail, sendSetPasswordEmail, sendPendingReminderEmail } from '../services/emailService.js';
 import { logAction, logRawAction } from '../utils/auditLogger.js';
 import { executeApplicationSubmission } from './applicantController.js';
-import { getActiveRegistrationCohort, verifyPaystackPaymentForAdmin } from './paymentController.js';
+import { checkCohortCapacity, getActiveRegistrationCohort, verifyPaystackPaymentForAdmin } from './paymentController.js';
+import { createCurrentCohortDraft, pendingPaymentOnAnotherDraft } from '../services/applicantCohorts.js';
+import { paymentReadySchema } from '../validators/applicantValidators.js';
 import { validateWeekForCohort, countContentBeyondWeek, MAX_TOTAL_WEEKS } from '../utils/cohortWeeks.js';
 import { CohortWaitlistDelivery } from '../models/CohortWaitlistDelivery.js';
 import { beforeCohortRegistration, queueCohortWaitlistResend, retryCohortWaitlist } from '../services/cohortWaitlist.js';
@@ -1868,6 +1870,39 @@ export const uploadPendingApplicantCv = async (req: Request, res: Response) => {
 // Admin action: record an offline/manual payment, upload a receipt, and complete candidate enrollment.
 class ManualPaymentConflict extends Error {}
 
+export const prepareCurrentCohortApplicant = async (req: Request, res: Response) => {
+    const source = await Applicant.findById(req.params.applicantId);
+    if (!source || source.isPaid || !source.emailVerified) { res.status(409).json({ message: 'Refresh this pending applicant before preparing a new cohort draft.' }); return; }
+    const cohort = await getActiveRegistrationCohort();
+    if (!cohort || (await checkCohortCapacity(cohort.id)).isFull) { res.status(409).json({ message: 'The current cohort is not accepting applicants.' }); return; }
+    if (String(source.cohortId) === String(cohort._id)) { res.status(409).json({ message: 'This draft already belongs to the current cohort.' }); return; }
+    if (!source.declaration?.confirmed || !source.declaration.signature?.trim()) {
+        res.status(409).json({ message: 'The applicant must sign their declaration before admin-assisted enrollment.' }); return;
+    }
+    if (!paymentReadySchema.safeParse(source.toObject()).success) {
+        res.status(409).json({ message: 'Complete the applicant profile and declaration before preparing current-cohort enrollment.' }); return;
+    }
+    const currentDraft = await Applicant.findOne({ email: source.email, cohortId: cohort._id });
+    if (currentDraft?.isPaid) { res.status(409).json({ message: 'The current-cohort draft is already paid.' }); return; }
+    const account = await User.findOne({ email: source.email }).select('_id');
+    if (account && await Application.exists({ userId: account._id, cohortId: cohort._id, status: { $ne: 'withdrawn' } })) {
+        res.status(409).json({ message: 'This applicant already has a current-cohort application.' }); return;
+    }
+    const sourceIds = await Applicant.find({ email: source.email }).distinct('_id');
+    if (await Payment.exists({ applicantId: { $in: sourceIds }, status: { $in: ['pending', 'success'] } })) {
+        res.status(409).json({ message: 'Review existing payment records for this email before preparing a current-cohort draft.' }); return;
+    }
+    const draft = currentDraft ?? await createCurrentCohortDraft(source, cohort._id as Types.ObjectId, true);
+    if (!draft.declaration?.confirmed || !draft.declaration.signature?.trim()) {
+        draft.declaration = source.declaration;
+        draft.levyAcknowledged = source.levyAcknowledged;
+        draft.currentStep = Math.max(draft.currentStep, source.currentStep);
+        await draft.save();
+    }
+    await logAction(req, 'ADMIN_CURRENT_COHORT_DRAFT_PREPARED', 'Prepared a current-cohort draft from a verified prior draft; signed declaration retained.', { targetId: String(draft._id), targetType: 'Applicant' });
+    res.json({ applicantId: String(draft._id), cohortId: String(cohort._id), cohortName: cohort.name });
+};
+
 export const recordManualPaymentForApplicant = async (req: Request, res: Response) => {
     const { applicantId } = req.params;
     const { amount, currency, paymentMethod, reference, notes, requestId, expectedCohortId } = req.body;
@@ -1885,6 +1920,16 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
 
         const applicant = await Applicant.findById(applicantId);
         if (!applicant || applicant.isPaid) throw new ManualPaymentConflict('This applicant is no longer pending. Refresh the list.');
+        const activeIntake = await getActiveRegistrationCohort();
+        if (activeIntake && applicant.cohortId && !applicant.cohortId.equals(activeIntake._id as Types.ObjectId)) {
+            throw new ManualPaymentConflict('This draft belongs to an older cohort. Prepare a current-cohort draft before recording payment.');
+        }
+        if (!paymentReadySchema.safeParse(applicant.toObject()).success) {
+            throw new ManualPaymentConflict('Complete the applicant profile and signed declaration before enrollment.');
+        }
+        if (await pendingPaymentOnAnotherDraft(applicant.email, applicant._id as Types.ObjectId)) {
+            throw new ManualPaymentConflict('Review the older pending payment for this email before recording a new one.');
+        }
         if (!applicant.declaration?.confirmed || !applicant.declaration.signature?.trim()) {
             throw new ManualPaymentConflict('The applicant must sign their declaration before enrollment.');
         }
@@ -1952,8 +1997,14 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
             if (await Payment.exists({ applicantId, status: 'pending' }).session(session)) {
                 throw new ManualPaymentConflict('Resolve the existing pending payment from Admin Payments before recording another.');
             }
+            if (await pendingPaymentOnAnotherDraft(current.email, current._id as Types.ObjectId, session)) {
+                throw new ManualPaymentConflict('Review the older pending payment for this email before recording a new one.');
+            }
 
             current.cohortId ??= (await getActiveRegistrationCohort(session))?._id;
+            if (current.cohortId && (await checkCohortCapacity(current.cohortId, String(current._id), session)).isFull) {
+                throw new ManualPaymentConflict('The destination cohort is full. Review its capacity before enrollment.');
+            }
             if (expectedCohortId !== undefined && expectedCohortId !== (current.cohortId?.toString() ?? 'unassigned')) {
                 throw new ManualPaymentConflict('The enrollment cohort changed. Refresh the list and review the destination again.');
             }

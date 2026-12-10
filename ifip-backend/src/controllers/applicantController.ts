@@ -17,6 +17,7 @@ import { logRawAction } from '../utils/auditLogger.js';
 import { getActiveRegistrationCohort, checkCohortCapacity } from '../services/registrationAvailability.js';
 import { RegistrationNotice } from '../models/RegistrationNotice.js';
 import { MarketingSubscriber } from '../models/MarketingSubscriber.js';
+import { createCurrentCohortDraft } from '../services/applicantCohorts.js';
 
 
 export const getCohortStatus = async (req: Request, res: Response) => {
@@ -98,7 +99,10 @@ export const startApplication = async (req: Request, res: Response) => {
                 return;
             }
         }
-        const existingApplicant = await Applicant.findOne({ email });
+        const activeCohort = await getActiveRegistrationCohort();
+        const existingApplicant = activeCohort
+            ? await Applicant.findOne({ email, cohortId: activeCohort._id })
+            : await Applicant.findOne({ email }).sort({ updatedAt: -1 });
         if (!existingApplicant) {
             const notice = await RegistrationNotice.findOne({ key: 'registration', expiresAt: { $gt: new Date() } });
             if (notice) {
@@ -243,11 +247,18 @@ export const verifyApplicantOtp = async (req: Request, res: Response) => {
     }
 
     // Create or update Applicant document in MongoDB upon verification
-    let applicant = await Applicant.findOne({ email });
+    const activeCohort = await getActiveRegistrationCohort();
+    let applicant = activeCohort
+        ? await Applicant.findOne({ email, cohortId: activeCohort._id })
+        : await Applicant.findOne({ email }).sort({ updatedAt: -1 });
     if (!applicant) {
-        applicant = new Applicant({
+        const priorDraft = activeCohort ? await Applicant.findOne({ email }).sort({ updatedAt: -1 }) : null;
+        applicant = priorDraft && activeCohort
+            ? await createCurrentCohortDraft(priorDraft, activeCohort._id as Types.ObjectId, false)
+            : new Applicant({
             email,
             emailVerified: true,
+            cohortId: activeCohort?._id,
             ...(existingUser ? {
                 fullName: existingUser.fullName,
                 phone: existingUser.phone,
@@ -404,6 +415,9 @@ export const executeApplicationSubmission = async (
                 country: applicant.country,
                 stateCity: applicant.stateCity
             }], { session });
+        }
+        if (applicant.cohortId && await Application.exists({ userId: user._id, cohortId: applicant.cohortId, status: { $ne: 'withdrawn' } }).session(session)) {
+            throw new Error('An application already exists for this cohort.');
         }
 
         const [application] = await Application.create([{

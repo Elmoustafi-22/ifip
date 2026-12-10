@@ -33,6 +33,7 @@ import {
   getPendingApplicants,
   uploadPendingApplicantCv,
   recordManualPayment,
+  prepareCurrentCohortApplicant,
   downloadApplicantsCSV,
   type PendingApplicantWork,
   PendingApplicant,
@@ -64,7 +65,16 @@ function pendingPayment(applicant: PendingApplicant) {
 
 export default function PendingApplications() {
   const reminderJob = useReminderJob();
-  const { selectedCohortId, cohorts } = useContext(AdminCohortContext);
+  const { selectedCohortId, setSelectedCohortId, cohorts } = useContext(AdminCohortContext);
+  const [currentTime, setCurrentTime] = useState(0);
+  useEffect(() => {
+    const refreshTime = () => setCurrentTime(Date.now());
+    refreshTime();
+    const timer = window.setInterval(refreshTime, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const activeIntake = cohorts.find(cohort => cohort.status === "upcoming" &&
+    new Date(cohort.registrationStartDate).getTime() <= currentTime && new Date(cohort.registrationEndDate).getTime() >= currentTime);
   const { pricing } = useLevyPricing();
   const [applicants, setApplicants] = useState<PendingApplicant[]>([]);
   const [summary, setSummary] = useState<PendingApplicantsSummary | null>(null);
@@ -126,6 +136,7 @@ export default function PendingApplications() {
   const [manualReceiptFile, setManualReceiptFile] = useState<File | null>(null);
   const [manualReceiptPreview, setManualReceiptPreview] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [preparingCurrentCohort, setPreparingCurrentCohort] = useState(false);
   const [manualError, setManualError] = useState("");
   const manualRequestId = useRef("");
 
@@ -142,6 +153,17 @@ export default function PendingApplications() {
     setManualReceiptPreview(null);
     setManualError("");
     setManualPaymentModalOpen(true);
+  };
+  const prepareCurrentCohort = async (applicant: PendingApplicant) => {
+    if (!window.confirm(`Prepare a new draft for the current cohort using ${applicant.fullName || applicant.email}'s saved details and signed declaration? The previous draft will remain available.`)) return;
+    setPreparingCurrentCohort(true);
+    try {
+      const result = await prepareCurrentCohortApplicant(applicant._id);
+      setSelectedApplicant(null);
+      setSelectedCohortId(result.cohortId);
+      showToast(`Current-cohort draft prepared. Find ${applicant.email} here before recording the offline payment.`, "success");
+    } catch (error) { showToast(error instanceof Error ? error.message : "Unable to prepare the current-cohort draft.", "error"); }
+    finally { setPreparingCurrentCohort(false); }
   };
 
   const handleReceiptFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1229,10 +1251,19 @@ export default function PendingApplications() {
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666]">
                       {pendingPayment(selectedApplicant)?.bankTransferReview ? "Review bank transfer" : "Review pending payment"}
                     </Link>
+                  ) : activeIntake && selectedApplicant.manualPaymentCohortId && selectedApplicant.manualPaymentCohortId !== activeIntake._id ? (
+                    <p className="text-xs text-slate-600">Prepare a current-cohort draft before recording this offline payment.</p>
                   ) : selectedApplicant.declaration?.confirmed && selectedApplicant.declaration.signature?.trim() ? (
                     <button onClick={() => openManualPaymentModal(selectedApplicant)}
                       className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666]">Record offline payment</button>
                   ) : <p className="text-xs text-slate-600">Offline enrollment requires the applicant’s signed declaration.</p>}
+                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && pendingPayment(selectedApplicant) &&
+                    <p className="text-xs text-slate-600">Review the older pending payment before preparing a current-cohort draft.</p>}
+                  {activeIntake && selectedApplicant.manualPaymentCohortId !== activeIntake._id && !pendingPayment(selectedApplicant) && selectedApplicant.declaration?.confirmed && selectedApplicant.declaration.signature?.trim() &&
+                    <button type="button" disabled={preparingCurrentCohort} onClick={() => void prepareCurrentCohort(selectedApplicant)}
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#000666] disabled:opacity-50">
+                      {preparingCurrentCohort ? "Preparing…" : `Prepare for ${activeIntake.name}`}
+                    </button>}
               </div>
             </div>
 
