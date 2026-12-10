@@ -1,5 +1,10 @@
 # IFIP modernization progress
 
+## Saved campaign form opt-in refresh
+
+- Authorized 10 December 2026. Campaign history now has an Add new form opt-ins action for Draft, Ready, and Completed campaigns. The preview shows exact eligible addresses that consented through the registration form after campaign creation. Confirmation rechecks the campaign version and eligible set, appends only never-recorded subscriber IDs as pending, and makes a Completed campaign Ready. All prior send outcomes stay locked; the sender still rechecks subscription and uses its campaign/contact idempotency key. Sending the next batch remains a separate admin action.
+- Verification: backend and frontend no-emit TypeScript and `git diff --check` passed. Targeted frontend ESLint reported 88 existing `no-explicit-any` errors in `lib/api/services.ts`; none are on the new lines. Isolated MongoDB, rendered browser, and provider test-mode verification remain open. No campaign was queued, email sent, or production change made.
+
 ## Bank transfer proof submission alerts
 
 - Authorized by the user's 9 December 2026 request. After a bank transfer proof is saved as under review, both applicant upload and staff attachment of emailed proof emit an alert. All admins and superadmins receive an in-app notification linked to Admin → Payments; those with email notifications enabled also receive an email. The alert includes the IFIP payment reference and review instruction, with no receipt or bank details. Email failure does not undo the saved proof or prevent an in-app alert attempt.

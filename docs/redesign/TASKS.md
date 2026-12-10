@@ -17,6 +17,8 @@ The pending-applicant reminder composer preview is tracked separately as MKT-02 
 
 ## Current Status
 
+- **Saved campaign form-opt-in refresh implemented locally, 10 December 2026.** Admins can preview and append newer registration-form opt-ins to Draft, Ready, or Completed campaigns without resetting recipient history. See [MKT-06](marketing/EMAIL_MARKETING_TASK.md#mkt-06--refresh-saved-campaigns-with-new-form-opt-ins) and [verification](PROGRESS.md#saved-campaign-form-opt-in-refresh).
+
 - **Bank transfer proof alerts implemented locally, 9 December 2026.** Saving an applicant upload or attaching emailed proof now triggers an in-app notification for admins and superadmins, plus email for those with email notifications enabled. See [verification and remaining checks](PROGRESS.md#bank-transfer-proof-submission-alerts).
 - **Cohort-based job access and Admin Users filtering implemented locally, 4 December 2026; verification pending.** Participants gain job listing access and alerts 21 days after their cohort start; Admin → Users is scoped by the shared cohort selector with admin accounts visible across cohorts. See [scope and progress](PROGRESS.md#cohort-based-job-access-and-user-filtering).
 - **Optional job remuneration field implemented locally, 4 December 2026.** Partners can include free-text salary/remuneration when creating or editing an opening; it is stored with a 200-character limit and shown to partners, admins and participants when provided. See [implementation and verification](PROGRESS.md#optional-job-remuneration).

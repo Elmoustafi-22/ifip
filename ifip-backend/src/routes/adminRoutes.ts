@@ -1,6 +1,6 @@
 import { createReminderJob, getReminderJob } from '../controllers/reminderJobController.js';
 import { importMarketingContacts, listMarketingContacts, previewMarketingContacts, removeMarketingContact } from '../controllers/marketingImportController.js';
-import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, previewMarketingCampaignDraft, queueMarketingCampaignBatch, resumeMarketingCampaign, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment } from '../controllers/marketingCampaignController.js';
+import { addNewMarketingCampaignContacts, createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaign, getMarketingCampaignAudience, listMarketingCampaigns, listMarketingCampaignRecipients, previewMarketingCampaign, previewMarketingCampaignDraft, previewNewMarketingCampaignContacts, queueMarketingCampaignBatch, resumeMarketingCampaign, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment } from '../controllers/marketingCampaignController.js';
 import { Router } from 'express';
 import { approveBankTransfer, attachEmailedTransferProof, downloadTransferReceipt, resendTransferSetup, reviewBankTransfer, uploadTransferReceipt } from '../controllers/bankTransferController.js';
 import { recordHiringOutcome } from '../controllers/hiringOutcomeController.js';
@@ -156,6 +156,8 @@ router.post('/marketing-campaigns/preview-draft', previewMarketingCampaignDraft)
 router.get('/marketing-campaigns/:id/recipients', listMarketingCampaignRecipients);
 router.get('/marketing-campaigns/:id/audience', getMarketingCampaignAudience);
 router.put('/marketing-campaigns/:id/audience', updateMarketingCampaignAudience);
+router.get('/marketing-campaigns/:id/new-form-contacts', previewNewMarketingCampaignContacts);
+router.post('/marketing-campaigns/:id/new-form-contacts', addNewMarketingCampaignContacts);
 router.get('/marketing-subscribers', listMarketingContacts);
 router.delete('/marketing-subscribers/:id', removeMarketingContact);
 router.post('/marketing-campaigns/:id/send-batch', queueMarketingCampaignBatch);

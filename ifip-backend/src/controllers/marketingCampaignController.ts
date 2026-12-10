@@ -451,6 +451,59 @@ export async function updateMarketingCampaignAudience(req: Request, res: Respons
     res.json({ campaign: campaignSummary(updated) });
 }
 
+async function newFormConsentContacts(campaign: any) {
+    const priorIds = new Set((campaign.recipients as any[]).map(recipient => String(recipient.subscriberId)));
+    const candidates = await MarketingSubscriber.find({
+        status: 'subscribed', consentSource: 'registration', consentDate: { $gt: campaign.createdAt },
+        campaignOnlyFor: { $exists: false },
+        _id: { $nin: [...priorIds].map(id => new Types.ObjectId(id)) },
+    }).select('_id email name').sort({ email: 1 }).lean();
+    if (!campaign.excludeRegistered || !candidates.length) return candidates;
+    const paidEmails = await getPaidFullLearnerEmails(candidates.map(contact => contact.email));
+    return candidates.filter(contact => !paidEmails.has(contact.email.trim().toLowerCase()));
+}
+
+export async function previewNewMarketingCampaignContacts(req: Request, res: Response) {
+    if (!Types.ObjectId.isValid(String(req.params.id))) { res.status(400).json({ message: 'Invalid campaign ID.' }); return; }
+    const campaign = await MarketingCampaign.findById(req.params.id).select('status recipients createdAt updatedAt excludeRegistered').lean();
+    if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
+    if (!['draft', 'ready', 'completed'].includes(campaign.status)) { res.status(409).json({ message: 'Wait until the current batch finishes before refreshing contacts.' }); return; }
+    const contacts = await newFormConsentContacts(campaign);
+    if (campaign.recipients.length + contacts.length > 50000) { res.status(413).json({ message: 'The refreshed audience would exceed the 50,000-recipient campaign limit.' }); return; }
+    res.json({ campaignUpdatedAt: campaign.updatedAt, contacts: contacts.map(contact => ({ id: String(contact._id), email: contact.email, name: contact.name ?? '' })) });
+}
+
+export async function addNewMarketingCampaignContacts(req: Request, res: Response) {
+    const campaignId = String(req.params.id);
+    const expectedUpdatedAt = req.body?.campaignUpdatedAt;
+    const rawIds = req.body?.subscriberIds;
+    if (!Types.ObjectId.isValid(campaignId) || typeof expectedUpdatedAt !== 'string' || !Array.isArray(rawIds) || rawIds.length > 50000 ||
+        rawIds.some((id: unknown) => typeof id !== 'string' || !Types.ObjectId.isValid(id)) || new Set(rawIds).size !== rawIds.length) {
+        res.status(400).json({ message: 'Refresh the contact preview before confirming.' }); return;
+    }
+    const campaign = await MarketingCampaign.findById(campaignId).select('status recipients createdAt updatedAt excludeRegistered').lean();
+    if (!campaign) { res.status(404).json({ message: 'Campaign not found.' }); return; }
+    if (!['draft', 'ready', 'completed'].includes(campaign.status) || campaign.updatedAt.toISOString() !== expectedUpdatedAt) {
+        res.status(409).json({ message: 'This campaign changed. Refresh the contact preview and try again.' }); return;
+    }
+    const contacts = await newFormConsentContacts(campaign);
+    const currentIds = contacts.map(contact => String(contact._id));
+    if (currentIds.length !== rawIds.length || currentIds.some(id => !rawIds.includes(id))) {
+        res.status(409).json({ message: 'The eligible contacts changed. Refresh the preview before confirming.' }); return;
+    }
+    if (!contacts.length) { res.status(409).json({ message: 'No new form opt-ins are available for this campaign.' }); return; }
+    if (campaign.recipients.length + contacts.length > 50000) { res.status(413).json({ message: 'The refreshed audience would exceed the 50,000-recipient campaign limit.' }); return; }
+    const updated = await MarketingCampaign.findOneAndUpdate(
+        { _id: campaign._id, status: campaign.status, updatedAt: campaign.updatedAt },
+        { $push: { recipients: { $each: contacts.map(contact => ({ subscriberId: contact._id, status: 'pending' })) } },
+            ...(campaign.status === 'completed' ? { $set: { status: 'ready' } } : {}) },
+        { returnDocument: 'after' },
+    );
+    if (!updated) { res.status(409).json({ message: 'This campaign changed. Refresh the contact preview and try again.' }); return; }
+    void logAction(req, 'MARKETING_CAMPAIGN_FORM_CONTACTS_ADDED', `Added ${contacts.length} new registration opt-ins to campaign ${campaign._id}`, { targetType: 'MarketingCampaign', targetId: String(campaign._id) });
+    res.json({ campaign: campaignSummary(updated), added: contacts.length });
+}
+
 export async function resumeMarketingCampaign(req: Request, res: Response) {
     await MarketingCampaign.updateOne(
         { _id: req.params.id, status: 'interrupted', 'recipients.status': 'sending' },

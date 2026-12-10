@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { HiOutlinePaperClip } from "react-icons/hi2";
 import RichTextEditor from "@/components/RichTextEditor";
-import { createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingCampaignDraft, previewMarketingContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult } from "@/lib/api/services";
+import { addNewMarketingCampaignContacts, createMarketingCampaign, deleteMarketingCampaign, deleteMarketingCampaignAttachment, getMarketingCampaignAudience, getMarketingCampaignRecipients, importMarketingContacts, listMarketingCampaigns, listMarketingContacts, previewMarketingCampaign, previewMarketingCampaignDraft, previewMarketingContacts, previewNewMarketingCampaignContacts, removeMarketingContact, resumeMarketingCampaign, sendMarketingCampaignBatch, sendMarketingCampaignTest, updateMarketingCampaignAudience, updateMarketingCampaignContent, uploadMarketingCampaignAttachment, type MarketingCampaign, type MarketingCampaignAttachment, type MarketingCampaignRecipient, type MarketingContact, type MarketingContactSort, type MarketingImportPreview, type MarketingImportResult, type NewCampaignFormContactsPreview } from "@/lib/api/services";
 import { parseMarketingContactsCsv, type MarketingCsvContact } from "@/lib/marketing-contacts-csv";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#12617e]";
@@ -119,6 +119,8 @@ export default function MarketingCampaignsPage() {
   const [lockedAudienceIds, setLockedAudienceIds] = useState<string[]>([]);
   const [editingAudienceLoading, setEditingAudienceLoading] = useState(false);
   const [editingAudienceSaving, setEditingAudienceSaving] = useState(false);
+  const [formContactsPreview, setFormContactsPreview] = useState<{ campaignId: string; data: NewCampaignFormContactsPreview } | null>(null);
+  const [formContactsBusyId, setFormContactsBusyId] = useState("");
   const [batchRecipients, setBatchRecipients] = useState<MarketingCampaignRecipient[]>([]);
   const [batchRecipientsLoading, setBatchRecipientsLoading] = useState(false);
   const [batchRecipientsError, setBatchRecipientsError] = useState("");
@@ -381,6 +383,27 @@ export default function MarketingCampaignsPage() {
       void refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to update the campaign audience."); }
     finally { setEditingAudienceSaving(false); }
+  };
+  const reviewNewFormContacts = async (campaign: MarketingCampaign) => {
+    setFormContactsBusyId(campaign.id); setError(""); setNotice("");
+    try {
+      const data = await previewNewMarketingCampaignContacts(campaign.id);
+      setFormContactsPreview({ campaignId: campaign.id, data });
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to preview new form opt-ins."); }
+    finally { setFormContactsBusyId(""); }
+  };
+  const confirmNewFormContacts = async () => {
+    if (!formContactsPreview) return;
+    const { campaignId, data } = formContactsPreview;
+    setFormContactsBusyId(campaignId); setError(""); setNotice("");
+    try {
+      const result = await addNewMarketingCampaignContacts(campaignId, data);
+      setCampaigns(items => items.map(item => item.id === campaignId ? result.campaign : item));
+      setFormContactsPreview(null);
+      setNotice(`${result.added} newly consented contacts added. Review the next batch before sending.`);
+      void refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to add new form opt-ins. Refresh the preview and try again."); }
+    finally { setFormContactsBusyId(""); }
   };
   const confirmDeleteCampaign = async () => {
     if (!campaignToDelete) return;
@@ -715,7 +738,19 @@ export default function MarketingCampaignsPage() {
               </button>
               {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" disabled={Boolean(editingCampaignId)} onClick={() => editCampaign(campaign)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] disabled:opacity-50 ${focus}`}>Edit campaign</button>}
               {(campaign.status === "draft" || campaign.status === "ready") && <button type="button" onClick={() => { if (editingAudienceCampaignId === campaign.id) setEditingAudienceCampaignId(""); else void openCampaignAudienceEditor(campaign); }} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] ${focus}`}>{editingAudienceCampaignId === campaign.id ? "Close recipient selection" : "Select recipients"}</button>}
+              {(["draft", "ready", "completed"].includes(campaign.status)) && <button type="button" disabled={formContactsBusyId === campaign.id} onClick={() => void reviewNewFormContacts(campaign)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] hover:bg-[#eef4fa] disabled:opacity-50 ${focus}`}>{formContactsBusyId === campaign.id ? "Checking contacts…" : "Add new list"}</button>}
               </div>
+              {formContactsPreview?.campaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3" aria-label={`New form opt-ins for ${campaign.name}`}>
+                <p className="text-sm font-semibold text-[#101f3f]">{formContactsPreview.data.contacts.length} new registration-form opt-ins</p>
+                <p className="text-xs text-[#536a85]">Only contacts who opted in after this campaign was created and have never appeared in its recipient history are shown. Existing batches stay excluded. This adds recipients to a future batch; it does not send email.</p>
+                {formContactsPreview.data.contacts.length > 0 ? <ul className="max-h-56 divide-y divide-[#d8e0e8] overflow-auto rounded-lg border border-[#d8e0e8] bg-white" aria-label="Contacts to add">
+                  {formContactsPreview.data.contacts.map(contact => <li key={contact.id} className="p-2 text-sm"><span className="block break-all font-medium text-[#101f3f]">{contact.email}</span>{contact.name && <span className="text-xs text-[#536a85]">{contact.name}</span>}</li>)}
+                </ul> : <p className="text-sm text-[#536a85]">No new eligible contacts are available.</p>}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" onClick={() => setFormContactsPreview(null)} className={`min-h-10 rounded-lg border border-[#879bb3] px-3 text-sm font-semibold text-[#101f3f] ${focus}`}>Cancel</button>
+                  <button type="button" disabled={!formContactsPreview.data.contacts.length || formContactsBusyId === campaign.id} onClick={() => void confirmNewFormContacts()} className={`min-h-10 rounded-lg bg-[#101f3f] px-3 text-sm font-semibold text-white disabled:opacity-50 ${focus}`}>{formContactsBusyId === campaign.id ? "Adding…" : `Add ${formContactsPreview.data.contacts.length} contacts`}</button>
+                </div>
+              </div>}
               {recipientCampaignId === campaign.id && <div className="space-y-3 rounded-lg border border-[#d8e0e8] bg-[#f8fafc] p-3">
               <p className="text-xs leading-relaxed text-[#536a85]">Current recipients and send status. Provider acceptance does not confirm inbox delivery.</p>
                 <div className="flex flex-wrap items-end gap-3">

@@ -57,6 +57,11 @@ export const getMarketingCampaignAudience = async (id: string): Promise<{ select
   (await authClient.get<{ selectedIds: string[]; lockedIds: string[]; excludeRegistered: boolean }>(`/admin/marketing-campaigns/${id}/audience`)).data;
 export const updateMarketingCampaignAudience = async (id: string, subscriberIds: string[]): Promise<MarketingCampaign> =>
   (await authClient.put<{ campaign: MarketingCampaign }>(`/admin/marketing-campaigns/${id}/audience`, { subscriberIds })).data.campaign;
+export interface NewCampaignFormContactsPreview { campaignUpdatedAt: string; contacts: { id: string; email: string; name: string }[] }
+export const previewNewMarketingCampaignContacts = async (id: string): Promise<NewCampaignFormContactsPreview> =>
+  (await authClient.get<NewCampaignFormContactsPreview>(`/admin/marketing-campaigns/${id}/new-form-contacts`)).data;
+export const addNewMarketingCampaignContacts = async (id: string, preview: NewCampaignFormContactsPreview): Promise<{ campaign: MarketingCampaign; added: number }> =>
+  (await authClient.post<{ campaign: MarketingCampaign; added: number }>(`/admin/marketing-campaigns/${id}/new-form-contacts`, { campaignUpdatedAt: preview.campaignUpdatedAt, subscriberIds: preview.contacts.map(contact => contact.id) })).data;
 export interface MarketingContact {
   _id: string; email: string; name?: string; status: MarketingConsentStatus; source?: string; consentImportedAt?: string; changedAt?: string; isFullLearner?: boolean;
 }
