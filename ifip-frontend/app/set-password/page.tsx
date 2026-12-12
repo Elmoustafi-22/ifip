@@ -49,6 +49,7 @@ function SetPasswordInner() {
   const [tokenLoading, setTokenLoading] = useState(true);
   const [tokenError, setTokenError] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [checkPassword, setCheckPassword] = useState(false);
   const [success, setSuccess] = useState(false);
   const [signInRequired, setSignInRequired] = useState(false);
 
@@ -109,6 +110,7 @@ function SetPasswordInner() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError("");
+    setCheckPassword(false);
     if (!allReqsMet) { setSubmitError("Your password does not meet all security requirements."); return; }
     if (!passwordsMatch) { setSubmitError("Passwords do not match."); return; }
     if (!termsAccepted) { setSubmitError("Please acknowledge and accept the terms to proceed."); return; }
@@ -119,7 +121,12 @@ function SetPasswordInner() {
       setSignInRequired(result.signInRequired === true);
       setSuccess(true);
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      if (err instanceof Error && "isNetworkError" in err && err.isNetworkError === true) {
+        setCheckPassword(true);
+        setSubmitError("We couldn't confirm whether your password was set. Try signing in with the new password. If it doesn't work, return here or request a password reset link.");
+      } else {
+        setSubmitError(err instanceof Error ? err.message : "Unable to set your password. Try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -192,8 +199,12 @@ function SetPasswordInner() {
           <>
             {/* Submission error */}
             {submitError && (
-              <div className="mb-5 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-lg">
-                {submitError}
+              <div role="alert" className="mb-5 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-lg">
+                <p>{submitError}</p>
+                {checkPassword && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-semibold">
+                  <Link href="/login" className="underline underline-offset-2">Sign in</Link>
+                  <Link href="/forgot-password" className="underline underline-offset-2">Request a reset link</Link>
+                </div>}
               </div>
             )}
 

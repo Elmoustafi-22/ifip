@@ -31,8 +31,7 @@ export default function ForgotPasswordPage() {
       await forgotPasswordApi(cleanEmail);
       setSubmitted(true);
     } catch {
-      // Also show success to prevent user enumeration through error messages
-      setSubmitted(true);
+      setError("We couldn't confirm the request. Check your inbox. If no reset email arrives after 5 minutes, try again.");
     } finally {
       setLoading(false);
     }
