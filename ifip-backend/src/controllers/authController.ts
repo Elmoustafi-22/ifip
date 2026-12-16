@@ -148,6 +148,16 @@ export const login = async (req: Request<{}, {}, LoginInput>, res: Response) => 
         return;
     }
 
+    const rawTz = (req.body as { timezone?: unknown }).timezone;
+    if (typeof rawTz === 'string' && rawTz.trim()) {
+        try {
+            Intl.DateTimeFormat(undefined, { timeZone: rawTz.trim() });
+            user.timezone = rawTz.trim();
+        } catch {
+            // Ignore invalid timezone strings
+        }
+    }
+
     if (isAdminRole(user.role)) {
         await beginAdminMfa(user, res);
         return;

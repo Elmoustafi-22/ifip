@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { User } from '../models/User.js';
+import { formatInterviewDate } from '../utils/dateFormat.js';
 import { Application, ApplicationStatus } from '../models/Application.js';
 import { Applicant } from '../models/Applicants.js';
 import { Payment } from '../models/Payments.js';
@@ -734,15 +735,8 @@ export const logInterview = async (req: Request, res: Response) => {
         placement.reminder1hSent = false;
         await placement.save();
 
-        const intern = await User.findById(placement.userId).select('fullName email');
-        const formattedDate = new Date(interviewScheduledAt).toLocaleString('en-GB', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone: 'Africa/Lagos',
-        });
+        const intern = await User.findById(placement.userId).select('fullName email timezone');
+        const formattedDate = formatInterviewDate(interviewScheduledAt, intern?.timezone);
 
         notificationEmitter.emit('partner.interview_logged', {
             opsEmail: env.OPS_EMAIL || env.EMAIL_REPLY_TO,
@@ -1474,15 +1468,8 @@ export const scheduleJobInterview = async (req: Request, res: Response) => {
         application.reminder1hSent = false;
         await application.save();
 
-        const user = await User.findById(application.userId).select('fullName email').lean();
-        const formattedDate = new Date(interviewScheduledAt).toLocaleString('en-GB', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone: 'Africa/Lagos',
-        });
+        const user = await User.findById(application.userId).select('fullName email timezone').lean();
+        const formattedDate = formatInterviewDate(interviewScheduledAt, (user as any)?.timezone);
 
         notificationEmitter.emit('jobApplication.interview_scheduled', {
             opsEmail: env.OPS_EMAIL || env.EMAIL_REPLY_TO,

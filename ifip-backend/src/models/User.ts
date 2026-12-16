@@ -13,6 +13,7 @@ export interface IUser extends Document {
     dob?: Date;
     gender?: string;
     country?: string;
+    timezone?: string;
     stateCity?: string;
     title?: string;
     avatarUrl?: string;
@@ -44,6 +45,7 @@ const userSchema = new Schema<IUser>(
         dob: { type: Date },
         gender: { type: String },
         country: { type: String },
+        timezone: { type: String },
         stateCity: { type: String },
         title: { type: String },
         avatarUrl: { type: String },

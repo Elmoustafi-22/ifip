@@ -24,9 +24,11 @@ export const login = async (
   rememberMe = false
 ): Promise<AuthResponse> => {
   const cleanEmail = email.trim().toLowerCase();
+  const timezone = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
   const { data } = await authClient.post<AuthResponse>("/auth/login", {
     email: cleanEmail,
     password,
+    timezone,
   });
   if (!data.mfaRequired && data.accessToken) {
     sessionStorage.removeItem("adminSelectedCohortId");

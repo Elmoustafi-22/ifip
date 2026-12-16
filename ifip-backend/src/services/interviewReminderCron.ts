@@ -16,6 +16,7 @@ import { JobOpening } from '../models/JobOpening.js';
 import { Placement } from '../models/Placement.js';
 import { PartnerOrganization } from '../models/PartnerOrganization.js';
 import { User } from '../models/User.js';
+import { formatInterviewDate } from '../utils/dateFormat.js';
 import { Notification } from '../models/Notification.js';
 import {
     sendInterviewReminderToCandidate,
@@ -27,6 +28,7 @@ interface ReminderTarget {
     docId: Types.ObjectId;
     candidateUserId: Types.ObjectId;
     candidateEmail?: string;
+    candidateTimezone?: string;
     candidateName: string;
     partnerOrgId: Types.ObjectId;
     roleTitle: string;
@@ -77,7 +79,7 @@ export const processInterviewReminders = async (): Promise<void> => {
             if (!needs1h && !needs24h) continue;
 
             const [user, opening] = await Promise.all([
-                User.findById(app.userId).select('fullName email').lean(),
+                User.findById(app.userId).select('fullName email timezone').lean(),
                 JobOpening.findById(app.jobOpeningId).select('title partnerOrgId').lean(),
             ]);
 
@@ -88,6 +90,7 @@ export const processInterviewReminders = async (): Promise<void> => {
                 docId: app._id,
                 candidateUserId: app.userId,
                 candidateEmail: user?.email,
+                candidateTimezone: (user as any)?.timezone,
                 candidateName: user?.fullName || 'Candidate',
                 partnerOrgId: opening.partnerOrgId,
                 roleTitle: opening.title,
@@ -109,13 +112,14 @@ export const processInterviewReminders = async (): Promise<void> => {
 
             if (!needs1h && !needs24h) continue;
 
-            const user = await User.findById(p.userId).select('fullName email').lean();
+            const user = await User.findById(p.userId).select('fullName email timezone').lean();
 
             targets.push({
                 type: 'placement',
                 docId: p._id,
                 candidateUserId: p.userId,
                 candidateEmail: user?.email,
+                candidateTimezone: (user as any)?.timezone,
                 candidateName: user?.fullName || 'Intern',
                 partnerOrgId: p.partnerOrgId,
                 roleTitle: p.role || 'Placement Candidate',
@@ -149,15 +153,7 @@ export const processInterviewReminders = async (): Promise<void> => {
         for (const target of targets) {
             const is1hReminder = target.needs1h;
             const timeframeLabel = is1hReminder ? 'in 1 hour (starting soon)' : 'tomorrow';
-            const formattedDate = target.scheduledAt.toLocaleString('en-GB', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                timeZone: 'Africa/Lagos',
-            });
+            const formattedDate = formatInterviewDate(target.scheduledAt, (target as any).candidateTimezone);
 
             // Mark flag in DB immediately to prevent duplicate processing
             const updateField = is1hReminder ? { reminder1hSent: true } : { reminder24hSent: true };

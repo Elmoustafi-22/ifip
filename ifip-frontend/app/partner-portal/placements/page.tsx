@@ -258,7 +258,11 @@ export default function MyPlacementsPage() {
                     {p.hiringOutcome?.status !== "hire_confirmed" && <button
                       onClick={() => {
                         setActiveInterviewPlacement(p);
-                        setInterviewDate(p.interviewScheduledAt ? new Date(p.interviewScheduledAt).toISOString().slice(0, 16) : "");
+                        setInterviewDate(p.interviewScheduledAt ? (() => {
+                          const d = new Date(p.interviewScheduledAt);
+                          const pad = (n: number) => String(n).padStart(2, "0");
+                          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                        })() : "");
                         setInterviewFormat(p.interviewFormat || "Video");
                         setInterviewLink(p.interviewLink || "");
                         setInterviewLocation(p.interviewLocation || "");
