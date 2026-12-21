@@ -77,7 +77,8 @@ function VerificationPanel({ result, onRetry, onContinue }: {
               if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onContinue?.();
             }} className={primaryAction}>{result.action}</Link>}
             {retryable && <button type="button" onClick={onRetry} className={primaryAction}>Check payment again</button>}
-            {canReturn && <Link href="/apply" className={primaryAction}>Return to application</Link>}
+            {status === "failed" && <Link href="/apply?payment=retry" className={primaryAction}>Retry payment</Link>}
+            {canReturn && <Link href="/apply" className={secondaryAction}>Return to application</Link>}
             <a href={supportHref} className={secondaryAction}>Email IFIP support</a>
           </div>
         </section>

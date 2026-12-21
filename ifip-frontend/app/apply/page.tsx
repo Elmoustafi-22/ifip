@@ -477,6 +477,7 @@ export default function ApplyPage() {
   const [token, setToken] = useState("");
   const [confirmation, setConfirmation] = useState<{ type: "submitted" | "waived"; setupToken?: string } | null>(null);
   const paymentReturn = useRef(false);
+  const paymentRetry = useRef(false);
   const [paymentRecovery, setPaymentRecovery] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -832,7 +833,7 @@ export default function ApplyPage() {
     void detectCountry();
     return () => { active = false; };
   }, []);
-  const hydrateApplicant = (applicant: Applicant, focusAfterHydration = false) => {
+  const hydrateApplicant = (applicant: Applicant, focusAfterHydration = false, forcedStep?: number) => {
     if (applicant.email) setEmail(applicant.email);
     if (applicant.fullName) setFullName(applicant.fullName);
     if (applicant.phone) {
@@ -911,7 +912,7 @@ export default function ApplyPage() {
 
     setPaymentVerified(applicant.isPaid === true);
     const savedStep = applicant.currentStep;
-    const restoredStep = Number.isInteger(savedStep) && savedStep >= 2 && savedStep <= 6 ? savedStep : 2;
+    const restoredStep = forcedStep ?? (Number.isInteger(savedStep) && savedStep >= 2 && savedStep <= 6 ? savedStep : 2);
     if (focusAfterHydration) stepToFocus.current = restoredStep;
     setStep(restoredStep);
   };
@@ -934,15 +935,17 @@ export default function ApplyPage() {
       }
       setToken(sessionToken);
       const returningFromPayment = paymentReturn.current;
+      const retryingPayment = paymentRetry.current;
       if (returningFromPayment && applicant.isPaid !== true) {
         setPaymentRecovery(true);
       } else {
-        hydrateApplicant(applicant, returningFromPayment);
+        hydrateApplicant(applicant, returningFromPayment || retryingPayment, retryingPayment ? 6 : undefined);
         paymentReturn.current = false;
         setPaymentRecovery(false);
       }
       setResumeStatus("idle");
-      if ((linkToken || returningFromPayment) && !paymentReturn.current) router.replace("/apply");
+      paymentRetry.current = false;
+      if ((linkToken || returningFromPayment || retryingPayment) && !paymentReturn.current) router.replace("/apply");
     } catch (error) {
       if (!mounted.current) return;
       const status = error instanceof Error && "status" in error ? error.status : undefined;
@@ -982,6 +985,7 @@ export default function ApplyPage() {
       const params = new URLSearchParams(window.location.search);
       const linkToken = params.get("token");
       paymentReturn.current = params.get("payment") === "verified";
+      paymentRetry.current = params.get("payment") === "retry";
       if (linkToken) {
         resumeToken.current = linkToken;
         void restoreApplication(linkToken);
@@ -989,6 +993,7 @@ export default function ApplyPage() {
         if (localStorage.getItem("applicantToken")) {
           void restoreApplication();
         } else {
+          paymentRetry.current = false;
           setPaymentRecovery(paymentReturn.current);
           setResumeStatus("idle");
         }
