@@ -12,7 +12,7 @@ process.env.PAYMENT_PRIMARY_PROVIDER = 'flutterwave';
 process.env.PAYMENT_FLUTTERWAVE_FALLBACK = 'true';
 process.env.BANK_TRANSFER_ACCOUNT_NUMBER = '00001234';
 delete process.env.PAYSTACK_WEBHOOK_SECRET;
-let initializeCalls=0, initializationHook, verificationHook, paystackInitialize, paystackRequests=[];
+let initializeCalls=0, initializationHook, verificationHook, paystackVerifyHook, paystackInitialize, paystackRequests=[];
 const transactions=new Map();
 const paystackTransactions=new Map();
 globalThis.fetch=async(input,init)=>{
@@ -27,10 +27,12 @@ axios.defaults.adapter=async config=>{
   if(url==='/transaction/initialize'){
    const input=JSON.parse(config.data);
    paystackRequests.push(input);
+    await initializationHook?.(input,config);
    await paystackInitialize?.(input,config);
    return reply({status:true,data:{reference:input.reference,authorization_url:'https://checkout.paystack.com/'+input.reference}});
   }
   const reference=url.split('/').at(-1);
+   await paystackVerifyHook?.(reference,config);
   return reply({status:true,data:paystackTransactions.get(reference) ?? {reference,status:'pending'}});
  }
  if(config.baseURL!=='https://api.flutterwave.com/v3')throw Error('Unexpected external request');
@@ -88,16 +90,16 @@ async function call(handler,request){
 let index=0;
 async function seed(cap=4){
  await Promise.all(models.map(model=>model.deleteMany({})));
- initializeCalls=0;initializationHook=undefined;verificationHook=undefined;transactions.clear();submittedEvents=0;
+ initializeCalls=0;initializationHook=undefined;verificationHook=undefined;paystackVerifyHook=undefined;transactions.clear();submittedEvents=0;
  paystackInitialize=undefined;paystackRequests=[];paystackTransactions.clear();
  await Cohort.create({name:'Fixture cohort',startDate:new Date(Date.now()+86400000),endDate:new Date(Date.now()+2*86400000),status:'upcoming',registrationStartDate:new Date(Date.now()-86400000),registrationEndDate:new Date(Date.now()+86400000),cohortCap:cap});
 }
 const applicant=()=>Applicant.create({email:'race-'+(++index)+'@example.invalid',emailVerified:true,fullName:'Fixture Applicant',phone:'+2348000000000',dob:new Date('2000-02-01'),gender:'Female',country:'Nigeria',stateCity:'Lagos',academicInfo:{status:'Graduate',institution:'Fixture university',fieldOfStudy:'Finance'},programInterest:{primary:['Banking']},motivation:{whyApplying:'To study ethical finance',careerGoals:'Work in ethical finance'},cvUrl:'https://example.invalid/cv.pdf',currentStep:6,levyAcknowledged:true,declaration:{confirmed:true,signature:'Fixture Applicant',date:new Date()}});
 const coupon=(discountPercent,maxUses=1)=>Coupon.create({code:'FIXTURE',discountPercent,maxUses,expiredMessage:'Fixture code expired',expiresAt:new Date(Date.now()+86400000)});
-const success=(ref,amount=25000)=>transactions.set(ref,{id:99,tx_ref:ref,status:'successful',amount,currency:'NGN'});
+const success=async(ref)=>{const payment=await Payment.findOne({providerRef:ref});transactions.set(ref,{id:99,tx_ref:ref,status:'successful',amount:payment.amount/100,currency:payment.currency});paystackTransactions.set(ref,{reference:ref,status:'success',amount:payment.amount,currency:payment.currency})};
 const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
 let passed=0;
-async function test(name,fn){await fn();passed++;console.log('PASS '+name)}
+async function test(name,fn){if(process.env.TEST_FILTER&&!name.includes(process.env.TEST_FILTER)){console.log('SKIP '+name);return}await fn();passed++;console.log('PASS '+name)}
 try{
  await mongoose.connect(uri,{serverSelectionTimeoutMS:12000});
  await Promise.all(models.map(model=>model.init()));
@@ -106,15 +108,58 @@ try{
   const results=await Promise.all([begin(a),begin(a),begin(a)]);
   assert.ok(results.every(r=>r.status===200));
   assert.equal(new Set(results.map(r=>r.body.reference)).size,1);
-  assert.equal(initializeCalls,1);assert.equal(await Payment.countDocuments(),1);
-  assert.ok((await begin(a)).body.authorizationUrl);
+  assert.equal(paystackRequests.length,1);assert.equal(await Payment.countDocuments(),1);
+  const retry=await begin(a);
+  assert.equal(retry.body.reference,results[0].body.reference);
+  assert.equal(retry.body.authorizationUrl,undefined);
+ });
+ await test('existing initialized Paystack attempt is verified and never returns its saved checkout URL',async()=>{
+  await seed();const a=await applicant();
+  const [payment]=await Payment.create([{applicantId:a._id,cohortId:(await Cohort.findOne())._id,type:'commitment_levy',provider:'paystack',providerRef:'IFIP-existing-pending',amount:25000,currency:'NGN',status:'pending',checkoutManaged:true,authorizationUrl:'https://checkout.paystack.com/stale-fixture'}]);
+  paystackTransactions.set(payment.providerRef,{reference:payment.providerRef,status:'pending',amount:25000,currency:'NGN'});
+  const result=await begin(a);
+  assert.equal(result.body.reference,payment.providerRef);assert.ok(result.body.pollingToken);
+  assert.equal(result.body.authorizationUrl,undefined);
+  assert.equal((await Payment.findById(payment._id)).status,'pending');
+  assert.equal(paystackRequests.length,0);
+ });
+ await test('existing Paystack success is finalized during retry instead of reopening checkout',async()=>{
+  await seed();const a=await applicant();
+  const [payment]=await Payment.create([{applicantId:a._id,cohortId:(await Cohort.findOne())._id,type:'commitment_levy',provider:'paystack',providerRef:'IFIP-existing-success',amount:25000,currency:'NGN',status:'pending',checkoutManaged:true,authorizationUrl:'https://checkout.paystack.com/old-fixture'}]);
+  paystackTransactions.set(payment.providerRef,{reference:payment.providerRef,status:'success',amount:25000,currency:'NGN'});
+  const result=await begin(a);
+  assert.equal((await Payment.findById(payment._id)).status,'success');
+  assert.equal(result.body.authorizationUrl,undefined);
+  assert.equal(await Application.countDocuments(),1);
+ });
+ await test('existing abandoned Paystack attempt is retired but its reference remains traceable',async()=>{
+  await seed();const a=await applicant();
+  const [payment]=await Payment.create([{applicantId:a._id,cohortId:(await Cohort.findOne())._id,type:'commitment_levy',provider:'paystack',providerRef:'IFIP-existing-abandoned',amount:25000,currency:'NGN',status:'pending',checkoutManaged:true,authorizationUrl:'https://checkout.paystack.com/old-fixture'}]);
+  paystackTransactions.set(payment.providerRef,{reference:payment.providerRef,status:'abandoned',amount:25000,currency:'NGN'});
+  const result=await begin(a);
+  assert.equal(result.body.reference,payment.providerRef);assert.equal(result.body.authorizationUrl,undefined);
+  assert.equal((await Payment.findById(payment._id)).status,'failed');
+  paystackTransactions.set(payment.providerRef,{reference:payment.providerRef,status:'success',amount:25000,currency:'NGN'});
+  assert.equal((await paystackWebhook(payment.providerRef)).status,200);
+  assert.equal((await Payment.findById(payment._id)).reconciliationReason,'late_success');
+  assert.equal(await Application.countDocuments(),0);
+ });
+ await test('existing Paystack verification timeout preserves the original attempt without returning its URL',async()=>{
+  await seed();const a=await applicant();
+  const [payment]=await Payment.create([{applicantId:a._id,cohortId:(await Cohort.findOne())._id,type:'commitment_levy',provider:'paystack',providerRef:'IFIP-existing-timeout',amount:25000,currency:'NGN',status:'pending',checkoutManaged:true,authorizationUrl:'https://checkout.paystack.com/old-fixture'}]);
+  paystackVerifyHook=()=>{throw new Error('Fixture verification timeout')};
+  const result=await begin(a);
+  assert.equal(result.body.reference,payment.providerRef);assert.ok(result.body.pollingToken);
+  assert.equal(result.body.authorizationUrl,undefined);
+  assert.equal((await Payment.findById(payment._id)).status,'pending');
+  assert.equal(paystackRequests.length,0);
  });
  await test('last seat is allocated to one of two concurrent checkouts',async()=>{
   await seed(1);const [a,b]=await Promise.all([applicant(),applicant()]);
   const outcomes=await Promise.all([begin(a),begin(b)]);
   assert.deepEqual(outcomes.map(x=>x.status).sort(),[200,400]);
   assert.match(outcomes.find(x=>x.status===400).body.message,/capacity limit/);
-  assert.equal(initializeCalls,1);
+  assert.equal(paystackRequests.length,1);
  });
  await test('last limited-use coupon is allocated once, including in-flight hosted checkout',async()=>{
   await seed();const promo=await coupon(25);const [a,b]=await Promise.all([applicant(),applicant()]);
@@ -134,10 +179,12 @@ try{
  });
  await test('polling and duplicate webhooks finalize once, with one coupon consumption and setup handoff',async()=>{
   await seed();const a=await applicant(),promo=await coupon(25);
-  const ref=(await begin(a,promo.code)).body.reference;success(ref,15000);
+  const ref=(await begin(a,promo.code)).body.reference;
+  const payment=await Payment.findOne({providerRef:ref});
+  paystackTransactions.set(ref,{reference:ref,status:'success',amount:payment.amount,currency:payment.currency});
   let ready=0;let release;const together=new Promise(r=>release=r);
-  verificationHook=async()=>{if(++ready===3)release();await Promise.race([together,wait(2000)])};
-  const [polled,w1,w2]=await Promise.all([verify(ref),webhook(ref),webhook(ref)]);
+  paystackVerifyHook=async()=>{if(++ready===3)release();await Promise.race([together,wait(2000)])};
+  const [polled,w1,w2]=await Promise.all([verify(ref),paystackWebhook(ref),paystackWebhook(ref)]);
   assert.equal(polled.body.status,'success');assert.ok(polled.body.setPasswordToken);
   assert.equal(w1.status,200);assert.equal(w2.status,200);
   assert.equal((await Coupon.findById(promo._id)).usedCount,1);
@@ -150,14 +197,14 @@ try{
   await seed();const a=await applicant();initializationHook=()=>{throw Error('Fixture transport failure')};
   const first=await begin(a),retry=await begin(a);
   assert.equal(first.body.reference,retry.body.reference);assert.ok(retry.body.pollingToken);
-  assert.equal(retry.body.authorizationUrl,undefined);assert.equal(initializeCalls,1);
+  assert.equal(retry.body.authorizationUrl,undefined);assert.equal(paystackRequests.length,1);
   assert.equal((await verify(first.body.reference)).body.status,'pending');
-  success(first.body.reference);
+  await success(first.body.reference);
   assert.equal((await verify(first.body.reference)).body.status,'success');
   assert.equal(await Application.countDocuments(),1);
  });
  await test('failed enrollment transaction rolls back partial writes and a later check resumes',async()=>{
-  await seed();const a=await applicant();const ref=(await begin(a)).body.reference;success(ref);
+  await seed();const a=await applicant();const ref=(await begin(a)).body.reference;await success(ref);
   const create=Application.create;Application.create=async()=>{throw Error('Fixture enrollment write failure')};
   try{const first=await verify(ref);assert.equal(first.body.status,'success');assert.equal(first.body.setPasswordToken,undefined)}finally{Application.create=create}
   assert.equal(await Application.countDocuments(),0);assert.equal(await User.countDocuments(),0);
@@ -168,13 +215,13 @@ try{
  await test('a provider-confirmed failed attempt allows a new checkout',async()=>{
   await seed();const a=await applicant();
   const first=(await begin(a)).body.reference;
-  transactions.set(first,{id:99,tx_ref:first,status:'failed',amount:25000,currency:'NGN'});
+  paystackTransactions.set(first,{reference:first,status:'failed',amount:25000,currency:'NGN'});
   assert.equal((await verify(first)).body.status,'failed');
   const second=(await begin(a)).body.reference;
-  assert.notEqual(first,second);assert.equal(initializeCalls,2);
+  assert.notEqual(first,second);assert.equal(paystackRequests.length,2);
  });
  await test('completed checkout does not issue another setup token after a password is set',async()=>{
-  await seed();const a=await applicant();const ref=(await begin(a)).body.reference;success(ref);
+  await seed();const a=await applicant();const ref=(await begin(a)).body.reference;await success(ref);
   assert.ok((await verify(ref)).body.setPasswordToken);
   await User.updateOne({email:a.email},{$set:{passwordHash:'fixture-hash'}});
   assert.equal((await verify(ref)).body.setPasswordToken,undefined);
@@ -187,9 +234,10 @@ try{
   const starts=await Promise.all([begin(a,promo.code),begin(a,promo.code)]);
   const ref=starts[0].body.reference;
   assert.ok(starts.every(start=>start.body.reference===ref));
+  assert.ok(starts.some(start=>typeof start.body.authorizationUrl==='string'));
   assert.equal(paystackRequests.length,1);assert.equal(initializeCalls,0);
   assert.equal(paystackRequests[0].amount,'1875000');assert.equal(paystackRequests[0].currency,'NGN');
-  assert.match((await begin(a)).body.authorizationUrl,/checkout\.paystack\.com/);
+  assert.equal((await begin(a)).body.authorizationUrl,undefined);
   paystackTransactions.set(ref,{reference:'wrong',status:'success',amount:1875000,currency:'NGN'});
   assert.equal((await verify(ref)).body.status,'pending');
   paystackTransactions.set(ref,{reference:ref,status:'success',amount:1875000,currency:'USD'});
@@ -229,7 +277,7 @@ try{
   await Promise.all([begin(a,promo.code),begin(a,promo.code),begin(a,promo.code)]);
   const pending=await Payment.findOne({status:'pending'});
   const retired=await Payment.findOne({status:'failed'});
-  assert.equal(paystackRequests.length,1);assert.equal(initializeCalls,1);
+  assert.equal(paystackRequests.length,1,JSON.stringify({paystackRequests:paystackRequests.length,flutterwaveRequests:initializeCalls}));assert.equal(initializeCalls,1);
   assert.equal(pending.provider,'flutterwave');assert.equal(pending.fallbackFromRef,retired.providerRef);
   assert.equal(pending.amount,retired.amount);assert.equal(String(pending.couponId),String(promo._id));
   assert.equal((await begin(await applicant(),promo.code)).status,400);
@@ -237,7 +285,7 @@ try{
   assert.equal((await paystackWebhook(retired.providerRef)).status,200);
   assert.equal((await Payment.findById(retired.id)).reconciliationReason,'late_success');
   assert.equal(await Application.countDocuments(),0);
-  success(pending.providerRef,15000);
+  await success(pending.providerRef);
   assert.equal((await verify(pending.providerRef)).body.status,'success');
   assert.equal((await Coupon.findById(promo._id)).usedCount,1);
  });
@@ -246,19 +294,22 @@ try{
   paystackInitialize=()=>{throw new axios.AxiosError('Fixture timeout','ECONNABORTED')};
   const first=await begin(a),retry=await begin(a);
   const ref=first.body.reference;
+  const payment=await Payment.findOne({providerRef:ref});
   assert.equal(retry.body.reference,ref);assert.equal(first.body.authorizationUrl,undefined);
   assert.equal(paystackRequests.length,1);assert.equal(initializeCalls,0);
-  paystackTransactions.set(ref,{reference:ref,status:'abandoned',amount:2500000,currency:'NGN'});
+  paystackTransactions.set(ref,{reference:ref,status:'abandoned',amount:payment.amount,currency:'NGN'});
   assert.equal((await verify(ref)).body.status,'pending');
   assert.equal((await begin(a)).body.reference,ref);
+  assert.equal((await Payment.findById(payment._id)).status,'failed');
   env.PAYSTACK_WEBHOOK_SECRET='whsec_fixture';
   try {
    assert.equal((await paystackWebhook(ref,true,Math.floor(Date.now()/1000)-600)).status,401);
    assert.equal((await paystackWebhook(ref)).status,503);
-   paystackTransactions.set(ref,{reference:ref,status:'success',amount:2500000,currency:'NGN'});
+   paystackTransactions.set(ref,{reference:ref,status:'success',amount:payment.amount,currency:'NGN'});
    assert.equal((await paystackWebhook(ref)).status,200);
   }finally{delete env.PAYSTACK_WEBHOOK_SECRET}
-  assert.equal(await Application.countDocuments(),1);
+  assert.equal((await Payment.findById(payment._id)).reconciliationReason,'late_success');
+  assert.equal(await Application.countDocuments(),0);
  });
  const transferDate = new Date().toISOString().slice(0,10);
  const receipt = Buffer.from('%PDF-1.7\nfixture receipt');

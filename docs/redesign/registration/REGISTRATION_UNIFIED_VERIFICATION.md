@@ -11,7 +11,7 @@ The approved design is implemented on the existing application route. It uses a 
 
 ## Checkout and enrollment
 
-Checkout records an attempt before contacting Flutterwave. Repeated requests reuse the pending reference or a confirmed result. An ambiguous provider response retains its reference for verification. When the provider returns a hosted URL, the existing response field is reused. Legacy hosted records without a stored URL can be checked by reference. A pending attempt with no recoverable URL may still require operations support before another attempt can be started.
+Checkout records an attempt before contacting the provider. Repeated requests reuse the pending reference or a confirmed result, reconcile the provider state, and never return a previously stored hosted URL. New initialization responses can still hand off the URL returned by that provider call. An ambiguous provider response retains its reference for verification. Legacy hosted records are checked by reference; unresolved attempts stay on the status screen until the provider resolves them or operations reconciles them.
 
 Cohort and coupon checks for checkout use MongoDB transactions. Managed pending attempts count against limited-use coupons while unresolved. Successful provider transitions and coupon consumption commit together. Payment polling and webhooks share that transition and can retry enrollment. Enrollment persists the user, application, payment link and draft removal together. Existing notifications run after commit and remain best-effort.
 

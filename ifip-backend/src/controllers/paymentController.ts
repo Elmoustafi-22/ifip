@@ -59,6 +59,10 @@ async function initializeHostedCheckout(payment: IPayment, email: string): Promi
     } catch (error) {
         const status = isAxiosError(error) ? error.response?.status : undefined;
         if (status === 401 || status === 403) {
+            if (payment.provider === 'paystack' && payment.currency === 'NGN' && env.PAYMENT_FLUTTERWAVE_FALLBACK) {
+                const replacement = await replaceRejectedPaystackAttempt(payment);
+                if (replacement) return initializeHostedCheckout(replacement, email);
+            }
             await recordProviderFailure(payment);
             throw new CheckoutRejected('The payment provider is unavailable. Please try again later.', 503);
         }
@@ -82,7 +86,7 @@ export const initiatePayment = async (req: Request, res: Response) => {
     const applicantId = req.applicant!.id;
     const code = typeof req.body?.couponCode === 'string' ? req.body.couponCode.trim().toUpperCase() : '';
 
-    const { payment, customerEmail } = await mongoose.connection.transaction(async (session) => {
+    let { payment, customerEmail } = await mongoose.connection.transaction(async (session) => {
         const applicant = await Applicant.findById(applicantId).session(session);
         const existing = await Payment.findOne({
             applicantId,
@@ -196,6 +200,34 @@ export const initiatePayment = async (req: Request, res: Response) => {
         return { payment: createdPayment, customerEmail: applicant.email };
     });
 
+    // A repeated request must reconcile the existing attempt before deciding what
+    // the browser should do. In particular, never send an applicant back to a
+    // saved hosted URL whose provider-side state may have changed.
+    if (payment.status === 'pending' && !customerEmail) {
+        try {
+            if (payment.provider === 'paystack') {
+                const verified = await paystackService.verifyTransaction(payment.providerRef);
+                if (verified.status === 'success') {
+                    await recordProviderSuccess(payment, { ...verified }, false);
+                } else if (verified.reference === payment.providerRef && (verified.status === 'failed' || verified.status === 'abandoned')) {
+                    await recordProviderFailure(payment);
+                }
+            } else if (payment.provider === 'flutterwave') {
+                const verified = await flutterwaveService.verifyTransactionByRef(payment.providerRef);
+                if (verified.tx_ref === payment.providerRef && verified.status === 'successful') {
+                    await recordProviderSuccess(payment, { ...verified }, false);
+                } else if (verified.tx_ref === payment.providerRef && (verified.status === 'failed' || verified.status === 'cancelled')) {
+                    await recordProviderFailure(payment);
+                }
+            }
+        } catch (error) {
+            // A verification error is ambiguous. Preserve the reference and keep
+            // the applicant on status checking instead of opening another charge.
+            console.error('[Checkout] Could not reconcile existing payment', payment.providerRef, error instanceof Error ? error.name : 'unknown error');
+        }
+        payment = await Payment.findById(payment._id).select('+authorizationUrl').orFail();
+    }
+
     if (payment.status === 'success') {
         const setPasswordToken = await completePaidRegistration(payment);
         if (payment.paymentMethod === 'coupon_100_waiver') {
@@ -221,7 +253,7 @@ export const initiatePayment = async (req: Request, res: Response) => {
     const checkout = customerEmail ? await initializeHostedCheckout(payment, customerEmail) : payment;
 
     res.json({
-        authorizationUrl: checkout.reconciliationReason || checkout.currency === 'USD' ? undefined : checkout.authorizationUrl,
+        authorizationUrl: !customerEmail || checkout.reconciliationReason || checkout.currency === 'USD' ? undefined : checkout.authorizationUrl,
         reference: checkout.providerRef,
         pollingToken: signPollingToken(checkout.providerRef),
     });

@@ -23,6 +23,7 @@ const envSchema = z.object({
     CORS_ALLOWED_ORIGINS: z.string().optional(),
     PAYSTACK_SECRET_KEY: z.string().min(1),
     PAYSTACK_CALLBACK_URL: z.string().min(1),
+    PAYMENT_FLUTTERWAVE_FALLBACK: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
     PAYSTACK_WEBHOOK_SECRET: z.string().transform((val) => val?.trim() || undefined).optional(),
     BANK_TRANSFER_ACCOUNT_NUMBER: z.string().regex(/^\d{4,17}$/).optional(),
     BANK_TRANSFER_HOLD_DAYS: z.coerce.number().int().min(1).max(30).default(5),
