@@ -67,6 +67,7 @@
 
 - On 9 December 2026, removed the participant in-app notification when a partner shortlists a job applicant. Shortlisting still saves the application status and audit action. Marking an applicant not selected still creates the existing in-app notification; interview scheduling keeps its separate notification flow.
 - Verification: `node node_modules/typescript/bin/tsc --noEmit --incremental false` from `ifip-backend` and `git diff --check` passed. No database-backed or rendered notification check was run; staging behavior remains unverified.
+- Job opening closure still marks active applications not selected and sends the existing in-app closure alert to affected applicants. Closure email recipients now exclude applications that were shortlisted before the status update; email preferences still apply to the remaining recipients. The partner recruitment fixture passed against the disposable replica set, including a shortlisted candidate excluded from email, a non-shortlisted eligible candidate receiving email, and an opted-out candidate receiving no email. Backend no-emit TypeScript and `git diff --check` passed. No live email was sent.
 
 ## Email sender identity
 
@@ -674,6 +675,13 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 - Existing in-app CV notifications resolve to the new page. New CV request emails include the company description and sectors when available and link to the same request. Participant sign-in preserves the CV request destination through a path allowlist.
 - Backend and frontend no-emit TypeScript passed. Scoped ESLint found zero added diagnostics. Chromium with intercepted APIs covered the signed-out email path, return after participant sign-in, company details and website, notification navigation, upload handoff, error and retry, unavailable request, and reflow at 375 and 1280 CSS px. The local preview used fallback typography after the Sora download failed. Deployment and live email remain unverified.
 - `node --import tsx tests/partner-recruitment.mjs` passed on a disposable MongoDB replica set with an intercepted email provider. It verified the recipient-only query, access after the notification is read, the public company field allowlist, the updated link for older stored notifications, and HTML escaping and destination in the request email.
+
+### Hired participants count
+
+- Partner offer outcomes on job applications and existing placement matches now write the shared `hire_confirmed` outcome, which feeds the existing deduplicated participant and cohort counts. Recording a later `not_selected` outcome clears that automatic hire state. The all-cohort dashboard KPI now uses a global distinct participant count, while each cohort row keeps its cohort-specific total.
+- Admin → Job Openings has a **Record hire** dialog. Admins search enrolled participants by name/email and select an open or closed job. The backend validates both records, stores a unique participant/job manual hire, and audits the action. Manual hires contribute to the same participant-deduplicated cohort totals without creating a participant-submitted job application.
+- Backend `node node_modules/typescript/bin/tsc --noEmit --incremental false` passed. Frontend `node node_modules/typescript/bin/tsc --project tsconfig.build.json --noEmit --incremental false` passed. Scoped ESLint on `app/admin/job-openings/page.tsx` reports six errors and one warning, all at existing diagnostics (two `no-explicit-any`, existing effect/memoization findings, raw `<img>`, and quote escaping). `git diff --check` passed.
+- Extended `node --import tsx tests/partner-recruitment.mjs` with offer-to-hire, manual hire on a closed opening, duplicate recording and deduplicated cohort-count assertions. Execution stopped before the fixture began because the disposable MongoDB replica set was unavailable (`ECONNREFUSED 127.0.0.1:37117`). Rendered dialog review and signed-in staging remain open; no live email, deployment, or production data change was made.
 
 ### Company hiring override
 

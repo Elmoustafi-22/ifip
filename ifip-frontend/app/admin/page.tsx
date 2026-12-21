@@ -107,7 +107,9 @@ export default function AdminDashboardPage() {
   const allMetrics = Object.values(stats?.cohortMetrics ?? {});
   const currentMetrics = selectedCohortId ? [stats?.cohortMetrics?.[selectedCohortId]] : allMetrics;
   const applications = currentMetrics.reduce((total, row) => total + (row?.applications ?? 0), 0);
-  const hires = currentMetrics.reduce((total, row) => total + (row?.hires ?? 0), 0);
+  const hires = !selectedCohortId
+    ? stats?.totalHires ?? currentMetrics.reduce((total, row) => total + (row?.hires ?? 0), 0)
+    : currentMetrics.reduce((total, row) => total + (row?.hires ?? 0), 0);
 
   async function showWaitlistDelivery(cohort: Cohort, retry = false) {
     setCohortMessage("");

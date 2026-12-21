@@ -21,6 +21,7 @@ import { Placement } from '../models/Placement.js';
 import { PartnerInterest } from '../models/PartnerInterest.js';
 import { JobOpening } from '../models/JobOpening.js';
 import { JobApplication } from '../models/JobApplication.js';
+import { ManualHire } from '../models/ManualHire.js';
 import { PartnerOrganization } from '../models/PartnerOrganization.js';
 import { notificationEmitter } from '../services/notificationBroadcast.js';
 import { announcementPlainText } from '../utils/announcementMessage.js';
@@ -274,9 +275,10 @@ export const getDashboardStats = async (req: Request, res: Response) => {
             conversionRate,
         };
 
-        const [placementHires, jobHires, applicationMetrics, draftMetrics] = await Promise.all([
+        const [placementHires, jobHires, manualHires, applicationMetrics, draftMetrics] = await Promise.all([
             Placement.distinct('userId', { 'hiringOutcome.status': 'hire_confirmed' }),
             JobApplication.distinct('userId', { 'hiringOutcome.status': 'hire_confirmed' }),
+            ManualHire.distinct('userId'),
             Application.aggregate<{ _id: Types.ObjectId | null; enrolled: number; completed: number; applications: number }>([
                 { $group: {
                     _id: '$cohortId', applications: { $sum: 1 },
@@ -289,10 +291,15 @@ export const getDashboardStats = async (req: Request, res: Response) => {
             ]),
         ]);
         const hireMetrics = await Application.aggregate<{ _id: Types.ObjectId | null; hires: number }>([
-            { $match: { userId: { $in: [...placementHires, ...jobHires] } } },
+            { $match: { userId: { $in: [...new Set([...placementHires, ...jobHires, ...manualHires].map(id => id.toString()))].map(id => new Types.ObjectId(id)) } } },
             { $group: { _id: { cohort: '$cohortId', user: '$userId' } } },
             { $group: { _id: '$_id.cohort', hires: { $sum: 1 } } },
         ]);
+        const hireUserIds = [...new Set([...placementHires, ...jobHires, ...manualHires].map(id => id.toString()))]
+            .map(id => new Types.ObjectId(id));
+        const totalHires = hireUserIds.length
+            ? (await Application.distinct('userId', { userId: { $in: hireUserIds } })).length
+            : 0;
         const cohortMetrics: Record<string, { applications: number; enrolled: number; completed: number; hires: number }> = {};
         for (const row of [...applicationMetrics, ...draftMetrics, ...hireMetrics]) {
             const key = String(row._id ?? 'unassigned');
@@ -305,9 +312,61 @@ export const getDashboardStats = async (req: Request, res: Response) => {
             if ('drafts' in row) metrics.applications += row.drafts;
             if ('hires' in row) metrics.hires = row.hires;
         }
-        res.json({ totalPaid, activeParticipants, completedCount, waitlistCount, leadSources, registrationFunnel, cohortMetrics });
+        res.json({ totalPaid, activeParticipants, completedCount, waitlistCount, leadSources, registrationFunnel, cohortMetrics, totalHires });
     } catch (e: any) {
         res.status(500).json({ message: 'Error retrieving dashboard stats.', error: e.message });
+    }
+};
+
+export const getManualHireOptions = async (req: Request, res: Response) => {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search.length < 2) {
+        res.json({ participants: [] });
+        return;
+    }
+    try {
+        const expression = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        const users = await User.find({ role: 'participant', $or: [{ fullName: expression }, { email: expression }] })
+            .select('fullName email').sort({ fullName: 1 }).limit(200).lean();
+        const applications = await Application.find({ userId: { $in: users.map(user => user._id) }, status: { $in: ['active', 'completed', 'placement_ready'] } })
+            .select('userId fullName cohortId status').sort({ submittedAt: -1 }).lean();
+        const seen = new Set<string>();
+        const participants = applications.flatMap(application => {
+            const user = users.find(row => row._id.equals(application.userId));
+            const id = application.userId.toString();
+            if (!user || seen.has(id)) return [];
+            seen.add(id);
+            return [{ userId: id, fullName: application.fullName || user.fullName || '', email: user.email, cohortId: application.cohortId?.toString() }];
+        }).slice(0, 100);
+        res.json({ participants });
+    } catch (error: any) {
+        res.status(500).json({ message: 'Could not load participants for manual hire.', error: error.message });
+    }
+};
+
+export const recordManualHire = async (req: Request, res: Response) => {
+    const { userId, jobOpeningId } = req.body ?? {};
+    if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(jobOpeningId)) {
+        res.status(400).json({ message: 'Select a participant and job opening.' });
+        return;
+    }
+    try {
+        const [application, opening] = await Promise.all([
+            Application.findOne({ userId, status: { $ne: 'withdrawn' } }).select('_id'),
+            JobOpening.findOne({ _id: jobOpeningId, status: { $in: ['open', 'closed'] } }).select('_id title partnerOrgId status'),
+        ]);
+        if (!application || !(await User.exists({ _id: userId, role: 'participant' }))) { res.status(404).json({ message: 'The selected participant is not currently enrolled.' }); return; }
+        if (!opening) { res.status(404).json({ message: 'Select an open or closed job opening.' }); return; }
+        const existing = await ManualHire.findOne({ userId, jobOpeningId: opening._id });
+        if (existing) { res.json({ message: 'This participant is already recorded as hired for this job.', hire: existing }); return; }
+        const hire = await ManualHire.create({ userId, jobOpeningId: opening._id, recordedBy: req.user!.id });
+        await logAction(req, 'MANUAL_HIRE_RECORDED', `Recorded manual hire for participant on "${opening.title}"`, {
+            targetId: String(hire?._id), targetType: 'ManualHire',
+        });
+        res.status(201).json({ message: 'Hire recorded.', hire });
+    } catch (error: any) {
+        if (error.code === 11000) { res.json({ message: 'This participant is already recorded as hired for this job.' }); return; }
+        res.status(500).json({ message: 'Could not record the hire.', error: error.message });
     }
 };
 

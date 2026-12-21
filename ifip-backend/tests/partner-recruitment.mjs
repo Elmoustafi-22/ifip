@@ -31,21 +31,24 @@ globalThis.fetch = async (input, init) => {
 const { submitPartnerApplication, reviewPartnerApplication } = await import('../src/controllers/partnerController.ts');
 const {
     getInternById, requestInternCv, getPartnerJobOpenings, getPartnerMe, getPartnerTasks,
-    getMyPlacements, getJobOpeningApplications, getJobApplicationById,
+    getMyPlacements, getJobOpeningApplications, getJobApplicationById, closeJobOpening,
+    logJobInterviewOutcome,
 } = await import('../src/controllers/partnerPortalController.ts');
 const { recordHiringOutcome } = await import('../src/controllers/hiringOutcomeController.ts');
-const { getAdminJobOpenings, reviewJobOpening } = await import('../src/controllers/adminController.ts');
+const { getAdminJobOpenings, reviewJobOpening, getManualHireOptions, recordManualHire, getDashboardStats } = await import('../src/controllers/adminController.ts');
 const { getOpenJobOpenings, applyToJobOpening } = await import('../src/controllers/jobOpeningController.ts');
 const { getPublicOpenings } = await import('../src/controllers/activeOpeningController.ts');
 const { getNotifications, getCvRequestDetails } = await import('../src/controllers/notificationController.ts');
 const { ActiveOpening } = await import('../src/models/ActiveOpening.ts');
 const { User } = await import('../src/models/User.ts');
 const { Application } = await import('../src/models/Application.ts');
+const { Cohort } = await import('../src/models/Cohort.ts');
 const { AuditLog } = await import('../src/models/AuditLog.ts');
 const { Applicant } = await import('../src/models/Applicants.ts');
 const { Payment } = await import('../src/models/Payments.ts');
 const { Placement } = await import('../src/models/Placement.ts');
 const { JobApplication } = await import('../src/models/JobApplication.ts');
+const { ManualHire } = await import('../src/models/ManualHire.ts');
 const { JobOpening } = await import('../src/models/JobOpening.ts');
 const { Notification } = await import('../src/models/Notification.ts');
 const { PartnerApplication } = await import('../src/models/PartnerApplication.ts');
@@ -82,6 +85,12 @@ try {
     const placed = await participant('placed');
     const optedOut = await participant('opted-out', { emailNotificationsEnabled: false });
     const cvUrl = 'https://example.invalid/fixture.pdf';
+    const jobAccessCohort = await Cohort.create({
+        name: 'Recruitment fixture cohort', startDate: new Date(Date.now() - 22 * 86400000), status: 'completed',
+    });
+    await Application.updateMany({ userId: { $in: [available._id, selected._id, placed._id, optedOut._id] } }, {
+        $set: { cohortId: jobAccessCohort._id },
+    });
 
     const submitted = await call(submitPartnerApplication, { body: {
         companyName: 'Fixture Partners', contactEmail: 'partner@example.invalid',
@@ -131,7 +140,7 @@ try {
     const alerts = await Notification.find({ title: 'New Job Opening: Research Intern' }).lean();
     assert.deepEqual(alerts.map(alert => String(alert.userId)).sort(), [available.id, optedOut.id].sort());
     assert.deepEqual(mail.filter(item => item.subject === 'New Placement Opening: Research Intern at Fixture Partners')
-        .map(item => item.to[0].email), [available.email]);
+        .map(item => item.to), [available.email]);
     assert.equal((await call(getOpenJobOpenings, { user: as(available) })).body.total, 1);
     const homepage = await call(getPublicOpenings);
     assert.equal(homepage.headers['Cache-Control'], 'no-store');
@@ -151,10 +160,10 @@ try {
     assert.equal(requests[0].link, '/dashboard/settings#documents');
     const sent = mail.filter(item => item.subject === 'A partner requested your CV — IFIP');
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].to[0].email, available.email);
-    assert.match(sent[0].htmlContent, /Fixture Partners/);
-    assert.match(sent[0].htmlContent, /Fixture &lt;research&gt; organization/);
-    assert.ok(sent[0].htmlContent.includes(`http://127.0.0.1:3217/dashboard/cv-requests/${requests[0]._id}`));
+    assert.equal(sent[0].to, available.email);
+    assert.match(sent[0].html, /Fixture Partners/);
+    assert.match(sent[0].html, /Fixture &lt;research&gt; organization/);
+    assert.ok(sent[0].html.includes(`http://127.0.0.1:3217/dashboard/cv-requests/${requests[0]._id}`));
 
     const recipient = { user: as(available), params: { id: String(requests[0]._id) } };
     const participantNotifications = await call(getNotifications, { user: as(available) });
@@ -183,7 +192,7 @@ try {
     assert.equal((await call(requestInternCv, retryRequest)).body.emailStatus, 'sent');
     assert.equal(await Notification.countDocuments({ userId: retryCandidate._id, title: 'CV requested' }), 1);
     assert.deepEqual(mail.filter(item => item.subject === 'A partner requested your CV — IFIP')
-        .map(item => item.to[0].email), [available.email, retryCandidate.email]);
+        .map(item => item.to), [available.email, retryCandidate.email]);
 
     const applicant = await Applicant.create({ email: available.email, cvUrl });
     const payment = await Payment.create({
@@ -199,7 +208,24 @@ try {
     assert.equal((await call(requestInternCv, candidate)).statusCode, 404);
     await PartnerOrganization.updateOne({ _id: partner.orgId }, { portalEnabled: false });
     assert.equal((await call(requestInternCv, { ...candidate, params: { userId: optedOut.id } })).statusCode, 403);
-    await JobOpening.updateOne({ _id: opening._id }, { status: 'closed' });
+    await PartnerOrganization.updateOne({ _id: partner.orgId }, { portalEnabled: true });
+    const shortlistedApplication = await JobApplication.findOne({ jobOpeningId: opening._id, userId: available._id });
+    await JobApplication.updateOne({ _id: shortlistedApplication._id }, { status: 'shortlisted' });
+    const closureApplications = await JobApplication.create([
+        { userId: optedOut._id, jobOpeningId: opening._id, cvUrl, status: 'under_review' },
+        { userId: retryCandidate._id, jobOpeningId: opening._id, cvUrl, status: 'submitted' },
+    ]);
+    const closed = await call(closeJobOpening, { user: as(partner), params: { id: opening.id } });
+    assert.equal(closed.statusCode, 200, JSON.stringify(closed.body));
+    assert.ok((await JobApplication.findById(shortlistedApplication._id)).status === 'not_selected');
+    assert.ok((await JobApplication.findById(closureApplications[0]._id)).status === 'not_selected');
+    assert.ok((await JobApplication.findById(closureApplications[1]._id)).status === 'not_selected');
+    const closureSubject = 'Update on Your Application — Research Intern at Fixture Partners';
+    for (let attempt = 0; attempt < 80 && mail.filter(item => item.subject === closureSubject).length < 2; attempt++) await delay(50);
+    assert.deepEqual(mail.filter(item => item.subject === closureSubject).map(item => item.to).sort(), [selected.email, retryCandidate.email].sort());
+    assert.equal(await Notification.countDocuments({ title: 'Application Update — Position Filled', userId: available._id }), 1);
+    assert.equal(await Notification.countDocuments({ title: 'Application Update — Position Filled', userId: optedOut._id }), 1);
+    assert.equal(await Notification.countDocuments({ title: 'Application Update — Position Filled', userId: retryCandidate._id }), 1);
     assert.deepEqual((await call(getPublicOpenings)).body.openings, []);
 
     await PartnerOrganization.updateOne({ _id: partner.orgId }, { portalEnabled: true });
@@ -240,6 +266,31 @@ try {
     assert.equal(companyStats.scheduledInterviews, 0);
     assert.equal(companyStats.confirmedHires, 1);
     assert.equal((await call(getPartnerMe, { user: as(partner) })).body.stats.confirmedHires, 0);
+
+    const automaticApplication = await JobApplication.create({
+        userId: retryCandidate._id, jobOpeningId: hireOpening._id, cvUrl, status: 'interview_scheduled',
+    });
+    const offered = await call(logJobInterviewOutcome, {
+        user: as(hiringPartner), params: { id: hireOpening.id, appId: automaticApplication.id },
+        body: { outcome: 'offer_extended' },
+    });
+    assert.equal(offered.statusCode, 200, JSON.stringify(offered.body));
+    assert.equal((await JobApplication.findById(automaticApplication._id)).hiringOutcome.status, 'hire_confirmed');
+    assert.equal((await call(getJobApplicationById, { ...company, params: { id: hireOpening.id, appId: automaticApplication.id } })).body.status, 'hired');
+
+    const closedOpening = await JobOpening.findOne({ title: 'Closed listing' });
+    const options = await call(getManualHireOptions, { user: as(admin), query: { search: 'retry-candidate' } });
+    assert.ok(options.body.participants.some(person => person.userId === retryCandidate.id));
+    const manualHireRequest = { user: as(admin), body: { userId: retryCandidate.id, jobOpeningId: closedOpening.id } };
+    assert.equal((await call(recordManualHire, manualHireRequest)).statusCode, 201);
+    assert.equal((await call(recordManualHire, manualHireRequest)).statusCode, 200);
+    assert.equal(await ManualHire.countDocuments({ userId: retryCandidate._id, jobOpeningId: closedOpening._id }), 1);
+    const secondCohort = await Cohort.create({ name: 'Second hire-count cohort', status: 'completed' });
+    await Application.create({ userId: placed._id, cohortId: secondCohort._id, status: 'completed' });
+    const hireStats = await call(getDashboardStats, { user: as(admin) });
+    assert.equal(hireStats.body.cohortMetrics[jobAccessCohort.id].hires, 2);
+    assert.equal(hireStats.body.cohortMetrics[secondCohort.id].hires, 1);
+    assert.equal(hireStats.body.totalHires, 2);
     console.log('Admin-confirmed hires appear only for the owning company and close its pending interview tasks.');
     console.log('Partner intake, publication, notification exclusions, application, CV access and CV requests passed.');
 } finally {

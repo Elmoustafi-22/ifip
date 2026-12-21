@@ -680,6 +680,7 @@ export interface RegistrationFunnel {
 
 export interface AdminStats {
   cohortMetrics?: Record<string, { applications: number; enrolled: number; completed: number; hires: number }>;
+  totalHires?: number;
   totalPaid: number;
   activeParticipants: number;
   completedCount: number;
@@ -1127,6 +1128,16 @@ export async function recordHiringOutcome(kind: "placements" | "job-applications
 }) {
   const { data } = await authClient.patch<{ hiringOutcome: HiringOutcome }>(`/admin/hiring-outcomes/${kind}/${id}`, payload);
   return data.hiringOutcome;
+}
+
+export type ManualHireParticipant = { userId: string; fullName: string; email: string; cohortId?: string };
+export async function searchManualHireParticipants(search: string): Promise<ManualHireParticipant[]> {
+  const { data } = await authClient.get<{ participants: ManualHireParticipant[] }>("/admin/manual-hires/options", { params: { search } });
+  return data.participants;
+}
+export async function recordManualHire(userId: string, jobOpeningId: string): Promise<{ message: string }> {
+  const { data } = await authClient.post<{ message: string }>("/admin/manual-hires", { userId, jobOpeningId });
+  return data;
 }
 
 export const updateCohort = async (id: string, payload: { 
@@ -2182,7 +2193,7 @@ export interface AdminJobApplicationItem {
   cvUrl: string;
   coverNote?: string;
   responses: Array<{ requirement: string; answer: string }>;
-  status: 'submitted' | 'under_review' | 'shortlisted' | 'interview_scheduled' | 'not_selected';
+  status: 'submitted' | 'under_review' | 'shortlisted' | 'interview_scheduled' | 'interview_completed' | 'offered' | 'not_selected';
   partnerNotes?: string;
   interviewScheduledAt?: string;
   interviewFormat?: 'Video' | 'Call' | 'In-person';

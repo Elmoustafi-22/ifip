@@ -17,6 +17,8 @@ The pending-applicant reminder composer preview is tracked separately as MKT-02 
 
 ## Current Status
 
+- **Hired participants count implemented locally, 21 December 2026.** Partner offers feed the existing deduplicated hire metrics; admins can add an enrolled participant and open/closed job through Admin → Job Openings. See [implementation and verification gaps](PROGRESS.md#hired-participants-count).
+
 - **Account error copy reviewed locally, 12 December 2026.** The password-setup screenshot maps to an unconfirmed no-response request. Shared request feedback and setup/reset recovery copy were revised; the wider [error message audit](PROGRESS.md#account-error-messages-12-december-2026) tracks remaining work. Live incident cause and integration behavior remain unverified.
 
 - **Historical pending attempts no longer block admin-confirmed current-cohort offline enrollment, 10 December 2026.** All 12 old attempts can remain pending while staff prepare the new cohort draft and record the separately received payment. Late confirmation of an old attempt is flagged for reconciliation and does not enroll the previous cohort. Isolated database verification passed; deployment and live checks remain open. See [verification](PROGRESS.md#returning-unfinished-applicants-and-offline-enrollment).

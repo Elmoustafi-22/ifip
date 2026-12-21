@@ -785,6 +785,14 @@ export const logOutcome = async (req: Request, res: Response) => {
         placement.partnerOutcome = partnerOutcome;
         if (partnerOutcome === 'offer_extended') {
             placement.status = 'placed';
+            placement.hiringOutcome = {
+                status: 'hire_confirmed',
+                note: 'Partner extended an offer for this placement.',
+                recordedBy: new Types.ObjectId(req.user!.id),
+                recordedAt: new Date(),
+            };
+        } else {
+            placement.hiringOutcome = undefined;
         }
         await placement.save();
 
@@ -1631,9 +1639,16 @@ export const logJobInterviewOutcome = async (req: Request, res: Response) => {
         if (outcome === 'offer_extended') {
             application.status = 'offered';
             application.partnerOutcome = 'offer_extended';
+            application.hiringOutcome = {
+                status: 'hire_confirmed',
+                note: `Partner offer extended for ${opening.title}.`,
+                recordedBy: new Types.ObjectId(req.user!.id),
+                recordedAt: new Date(),
+            };
         } else if (outcome === 'not_selected') {
             application.status = 'not_selected';
             application.partnerOutcome = 'not_selected';
+            application.hiringOutcome = undefined;
         } else {
             application.status = 'interview_completed';
         }
@@ -1670,8 +1685,8 @@ export const logJobInterviewOutcome = async (req: Request, res: Response) => {
  * Allows a partner to close one of their own job openings.
  * - Sets status to 'closed' and stamps closedAt.
  * - Marks all applicants still in an active (non-terminal) state as 'not_selected'.
- * - Fires the 'jobOpening.closed' event, which emails every affected applicant
- *   a gracious closure notice and alerts admins in-app.
+ * - Fires the 'jobOpening.closed' event, which emails affected applicants who
+ *   were not shortlisted and alerts admins and applicants in-app.
  */
 export const closeJobOpening = async (req: Request, res: Response) => {
     try {
@@ -1723,6 +1738,10 @@ export const closeJobOpening = async (req: Request, res: Response) => {
             fullName: (u as any).fullName || 'Participant',
             email: (u as any).email,
         }));
+        const shortlistedUserIds = new Set(affectedApps
+            .filter(application => application.status === 'shortlisted')
+            .map(application => application.userId.toString()));
+        const emailApplicants = applicants.filter(applicant => !shortlistedUserIds.has(applicant.userId));
 
         // ── 4. Emit closure event ──────────────────────────────────────────────
         notificationEmitter.emit('jobOpening.closed', {
@@ -1731,6 +1750,7 @@ export const closeJobOpening = async (req: Request, res: Response) => {
             orgName: org.name,
             partnerOrgId: org._id.toString(),
             applicants,
+            emailApplicants,
             opsEmail: env.OPS_EMAIL || env.EMAIL_REPLY_TO,
         });
 

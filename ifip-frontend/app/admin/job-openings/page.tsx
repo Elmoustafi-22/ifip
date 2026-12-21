@@ -35,7 +35,21 @@ import {
   reviewAdminJobOpening,
   AdminJobOpeningItem,
   AdminJobApplicationItem,
+  ManualHireParticipant,
+  searchManualHireParticipants,
+  recordManualHire,
 } from "@/lib/api/services";
+
+function getRequestErrorMessage(error: unknown, fallback: string) {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const response = error.response;
+    if (typeof response === "object" && response !== null && "data" in response) {
+      const data = response.data;
+      if (typeof data === "object" && data !== null && "message" in data && typeof data.message === "string") return data.message;
+    }
+  }
+  return fallback;
+}
 
 export default function AdminJobOpeningsPage() {
   const [openings, setOpenings] = useState<AdminJobOpeningItem[]>([]);
@@ -67,6 +81,14 @@ export default function AdminJobOpeningsPage() {
   const [allAppsSearch, setAllAppsSearch] = useState("");
   const [allAppsOpeningFilter, setAllAppsOpeningFilter] = useState("all");
   const [allAppsStatusFilter, setAllAppsStatusFilter] = useState("all");
+  const [manualHireOpen, setManualHireOpen] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState("");
+  const [hireCandidates, setHireCandidates] = useState<ManualHireParticipant[]>([]);
+  const [selectedHireCandidate, setSelectedHireCandidate] = useState("");
+  const [selectedHireOpening, setSelectedHireOpening] = useState("");
+  const [manualHireLoading, setManualHireLoading] = useState(false);
+  const [manualHireSaving, setManualHireSaving] = useState(false);
+  const [manualHireFeedback, setManualHireFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const fetchOpenings = async () => {
     setLoading(true);
@@ -146,6 +168,40 @@ export default function AdminJobOpeningsPage() {
       console.error("Failed to load all job applications:", err);
     } finally {
       setAllAppsLoading(false);
+    }
+  };
+
+  const searchHireCandidates = async () => {
+    if (candidateSearch.trim().length < 2) {
+      setManualHireFeedback({ type: "error", text: "Enter at least two characters to search participants." });
+      return;
+    }
+    setManualHireLoading(true);
+    setManualHireFeedback(null);
+    try {
+      setHireCandidates(await searchManualHireParticipants(candidateSearch.trim()));
+      setSelectedHireCandidate("");
+    } catch (error: unknown) {
+      setManualHireFeedback({ type: "error", text: getRequestErrorMessage(error, "Could not load participants. Try again.") });
+    } finally {
+      setManualHireLoading(false);
+    }
+  };
+
+  const submitManualHire = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedHireCandidate || !selectedHireOpening) return;
+    setManualHireSaving(true);
+    setManualHireFeedback(null);
+    try {
+      const result = await recordManualHire(selectedHireCandidate, selectedHireOpening);
+      setManualHireFeedback({ type: "success", text: result.message });
+      setSelectedHireCandidate("");
+      setSelectedHireOpening("");
+    } catch (error: unknown) {
+      setManualHireFeedback({ type: "error", text: getRequestErrorMessage(error, "Could not record this hire. Try again.") });
+    } finally {
+      setManualHireSaving(false);
     }
   };
 
@@ -300,6 +356,8 @@ export default function AdminJobOpeningsPage() {
             Interview Scheduled
           </span>
         );
+      case "offered":
+        return <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800"><HiOutlineCheckCircle className="h-3.5 w-3.5" />Hired · Offer extended</span>;
       case "not_selected":
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200">
@@ -670,7 +728,15 @@ export default function AdminJobOpeningsPage() {
             Review partner openings, establish verification criteria, and view candidate applications.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 self-start sm:w-auto sm:self-auto">
+          <button
+            type="button"
+            onClick={() => { setManualHireOpen(true); setManualHireFeedback(null); }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#000666] bg-white border border-[#000666]/25 hover:bg-[#000666]/5 rounded-lg transition cursor-pointer"
+          >
+            <HiOutlinePlus className="w-4 h-4" />
+            <span>Record hire</span>
+          </button>
           <button
             onClick={handleOpenAllApps}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#000666] hover:bg-[#000666]/90 rounded-lg transition cursor-pointer shadow-xs"
@@ -687,6 +753,49 @@ export default function AdminJobOpeningsPage() {
           </button>
         </div>
       </div>
+
+      {manualHireOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setManualHireOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="manual-hire-title" onKeyDown={event => { if (event.key === "Escape") setManualHireOpen(false); }} className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="manual-hire-title" className="text-lg font-bold text-slate-900">Record a hired participant</h2>
+                <p className="mt-1 text-sm text-slate-600">Choose an enrolled participant and the job they received. Open and closed jobs are available.</p>
+              </div>
+              <button type="button" onClick={() => setManualHireOpen(false)} aria-label="Close record hire dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#000666]">×</button>
+            </div>
+            <form onSubmit={submitManualHire} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="hire-candidate-search" className="mb-1 block text-sm font-semibold text-slate-800">Search participant by name or email</label>
+                <div className="flex gap-2">
+                  <input id="hire-candidate-search" autoFocus value={candidateSearch} onChange={event => setCandidateSearch(event.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#000666]" />
+                  <button type="button" onClick={searchHireCandidates} disabled={manualHireLoading} className="rounded-lg bg-[#000666] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{manualHireLoading ? "Searching…" : "Search"}</button>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="hire-participant" className="mb-1 block text-sm font-semibold text-slate-800">Participant</label>
+                <select id="hire-participant" required value={selectedHireCandidate} onChange={event => setSelectedHireCandidate(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#000666]">
+                  <option value="">{hireCandidates.length ? "Select a participant" : "Search to load participants"}</option>
+                  {hireCandidates.map(candidate => <option key={candidate.userId} value={candidate.userId}>{candidate.fullName || candidate.email} · {candidate.email}</option>)}
+                </select>
+                {hireCandidates.length === 100 && <p className="mt-1 text-xs text-slate-600">Showing the first 100 matches. Refine your search if needed.</p>}
+              </div>
+              <div>
+                <label htmlFor="hire-opening" className="mb-1 block text-sm font-semibold text-slate-800">Job opening</label>
+                <select id="hire-opening" required value={selectedHireOpening} onChange={event => setSelectedHireOpening(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#000666]">
+                  <option value="">{openings.some(opening => opening.status === "open" || opening.status === "closed") ? "Select a job opening" : "No open or closed jobs available"}</option>
+                  {openings.filter(opening => opening.status === "open" || opening.status === "closed").map(opening => <option key={opening._id} value={opening._id}>{opening.title} · {opening.partner?.name || "Partner"} ({opening.status})</option>)}
+                </select>
+              </div>
+              {manualHireFeedback && <p role="status" className={`rounded-lg p-3 text-sm ${manualHireFeedback.type === "error" ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-800"}`}>{manualHireFeedback.text}</p>}
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+                <button type="button" onClick={() => setManualHireOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                <button type="submit" disabled={!selectedHireCandidate || !selectedHireOpening || manualHireSaving} className="rounded-lg bg-[#000666] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{manualHireSaving ? "Saving…" : "Record hire"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
 
       {/* Stats Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">

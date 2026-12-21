@@ -1626,13 +1626,14 @@ notificationEmitter.on('jobApplication.outcome_logged', async ({
  * 2. Emails every applicant who was still active at the time of closure.
  */
 notificationEmitter.on('jobOpening.closed', async ({
-    openingId, title, orgName, partnerOrgId, applicants, opsEmail,
+    openingId, title, orgName, partnerOrgId, applicants, emailApplicants, opsEmail,
 }: {
     openingId: string;
     title: string;
     orgName: string;
     partnerOrgId: string;
     applicants: { userId: string; fullName: string; email: string }[];
+    emailApplicants: { userId: string; fullName: string; email: string }[];
     opsEmail: string;
 }) => {
     try {
@@ -1660,8 +1661,8 @@ notificationEmitter.on('jobOpening.closed', async ({
             }));
             await Notification.insertMany(candidateNotifications);
 
-            // 3. Email each applicant individually
-            for (const applicant of applicants) {
+            // 3. Email each non-shortlisted applicant individually
+            for (const applicant of emailApplicants) {
                 if (applicant.email && applicant.email.trim().length > 0 && (!applicant.userId || await isUserEmailEnabled(applicant.userId))) {
                     try {
                         await sendJobOpeningClosedEmail(

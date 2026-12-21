@@ -55,6 +55,8 @@ import {
     setPartnerPoolVisibility,
     deleteAdminUser,
     getAdminJobOpenings,
+    getManualHireOptions,
+    recordManualHire,
     getAdminJobOpeningById,
     getAdminJobOpeningApplications,
     getAllAdminJobApplications,
@@ -141,6 +143,8 @@ router.use(authorize('admin', 'superadmin'));
 router.post('/confirm-password', limitAdminPasswordConfirmation, confirmAdminPassword);
 router.get('/stats', getDashboardStats);
 router.patch('/hiring-outcomes/:kind/:id', recordHiringOutcome);
+router.get('/manual-hires/options', getManualHireOptions);
+router.post('/manual-hires', recordManualHire);
 router.get('/users', getAdminUsers);
 router.post('/users/invite', authorize('superadmin'), inviteAdmin);
 router.post('/users/:id/resend-invite', authorize('superadmin'), resendSetPasswordLink);
