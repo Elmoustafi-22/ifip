@@ -445,6 +445,11 @@ The user then authorized implementation. The dashboard now defaults to All cohor
 - Frontend and backend `node node_modules/typescript/bin/tsc --noEmit --incremental false` passed. `registration-concurrency.mjs` passed 16 scenarios on the loopback replica set using a separate fixture database and simulated gateways. These included transfer-only routing, private receipt retrieval, both proof entry paths, exact-credit matching, stale proof, concurrent approval, duplicate credit rejection, setup-token gating, hold expiry, and the existing gateway and waiver paths.
 - Chromium with intercepted APIs passed the applicant flow at 375 CSS px and the email attachment and approval workflow in Admin → Payments at 1280 CSS px. Staging, bank settlement, and real email delivery remain unverified. No deployment was made.
 
+### Bank transfer initiation error copy
+
+- Updated the generic payment initiation error in `/apply` to name the bank transfer request, state that the declaration was saved, and direct applicants to check for transfer details or contact IFIP support before retrying. This replaces wording that implied a hosted checkout.
+- Reviewed the changed branch and surrounding recovery paths. No tests or rendered-screen checks were run for this copy-only change. Existing payment and staging verification gaps remain under REG-00.
+
 ### Homepage Phase B concepts
 
 - Prepared three offline homepage previews for approval: Editorial, Pathway and Prospectus. Each retains the existing main section order, uses preview copy, and has a motion plan. The comparison proposes consolidating mobile navigation, simplifying the hero actions and, for Editorial, using an illustrative portrait subject to approval.

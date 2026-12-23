@@ -1349,8 +1349,8 @@ export default function ApplyPage() {
       } else {
         setCheckout({
           status: "error",
-          title: "We couldn’t confirm that checkout started.",
-          message: "If you already paid or see a charge, check your previous payment or contact IFIP support before trying again.",
+          title: "We couldn’t confirm your bank transfer request.",
+          message: "Your declaration was saved, but we couldn’t confirm whether transfer instructions were created. Check your application before trying again. If you can’t find the transfer details, contact IFIP support.",
           canCheckPayment,
         });
       }
