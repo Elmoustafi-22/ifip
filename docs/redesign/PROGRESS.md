@@ -744,3 +744,34 @@ The later [pending applicant work queue](#pending-applicant-work-queues) builds 
 - Flyers can now be dragged between text blocks or moved with up/down buttons. The attachment control shows a spinner and Uploading label while preparing or uploading. Removed the campaign editor's enclosing form label, which caused clicks in text to activate the H1 button; disabled typed formatting shortcuts so text changes format only through toolbar commands. The announcement composer now uses the same rich text editor. Email broadcasts retain safe formatting; in-app notifications and history retain readable plain text. The campaign and announcement browser fixtures, announcement message unit tests, and backend/frontend TypeScript checks passed.
 - Added a preview button to the shared editor. Campaign drafts and announcements request HTML from their respective server email renderers before saving or sending; the preview hides stale content and requests refresh after edits. Campaign preview validates attachment metadata and shows inline flyers at their editor position. The send path also downloads each flyer into the Outbox attachment payload. Campaign and announcement browser fixtures, 18 backend tests, backend/frontend TypeScript, scoped frontend ESLint (one existing image warning), and `git diff --check` passed. Real inbox display and provider delivery remain unverified.
 - Saved campaign “Review email content” now opens a read-only rich text view of the saved message, including tables, flyers, and links, instead of displaying HTML source. The shared editor recognizes typed web addresses and has a link control; campaign and announcement email rendering keeps safe HTTP(S) and mailto links clickable and drops unsafe schemes. Both browser fixtures, 20 backend tests, backend/frontend TypeScript, and scoped frontend ESLint passed (one existing image warning). Live inbox delivery remains unverified.
+
+## Bulk cohort transfer
+
+- Admins can preview and confirm a transfer to an active or upcoming cohort from Admin → Overview → Cohorts. Eligible participant applications become active in the destination. Accounts, submissions and payment amounts are retained. Legacy payments without a cohort receive the original cohort attribution before the move.
+- The transfer runs in a MongoDB transaction, checks capacity and rejects stale previews. A recorded batch supports reversal while the applications remain in the expected state and the original cohort has capacity. No transfer emails or invitations are sent.
+- Withdrawn and unassigned applications are excluded. Accounts with multiple applications or a non-participant role are skipped for individual review because existing participant endpoints resolve a single application. Historical cohort membership is recorded in the transfer batch. Cohort reports now reflect the new membership.
+- `node --import tsx tests/cohort-transfer.mjs` from the backend passed against a disposable local MongoDB replica set. It covers eligibility, capacity, stale confirmation, transfer, legacy payment attribution, history and reversal. The temporary container was stopped.
+- Backend `node node_modules/typescript/bin/tsc --noEmit --incremental false` passed. Frontend build TypeScript passed before the browser run. After Next regenerated `next-env.d.ts`, the check encountered malformed generated dev types. A TypeScript compiler API check of the build source files, excluding generated Next types and `next-env.d.ts`, passed.
+- Frontend `node node_modules/eslint/bin/eslint.js components/admin/CohortTransferControls.tsx` passed. Including `app/admin/page.tsx` reported three existing errors and one warning in unchanged code.
+- `node node_modules/@playwright/test/cli.js test --config playwright.transfer.config.ts` reported one passing desktop test with intercepted APIs. The runner was interrupted during server shutdown. Google Fonts was unavailable and Next used its fallback font. Live authenticated staging and mobile visual review remain unverified.
+
+## Local test database
+
+Docker setup started the isolated services. Two seed runs succeeded. `npm run verify:local-test` verified unique accounts, password hashes, partner links and paid active enrollments. `npx tsc --noEmit` passed. Full browser sign-in and MFA enrollment remain unverified. See [local test guide](../../LOCAL_TEST_DATABASE.md).
+
+## Participant dashboard email preference prompt
+
+- Removed the automatic marketing consent card from the shared participant dashboard layout at the user's request. Email preferences remain available in Dashboard → Settings. Registration consent and campaign handling are unchanged.
+- Scoped ESLint for app/dashboard/layout.tsx and git diff --check passed. Authenticated browser review was not run.
+
+## Email presentation review
+
+- Standardized all sender display names to IFIP, including security notices. Reduced wrapper and content padding, increased the maximum message width to 680px, and removed decorative emojis from transactional templates. Campaign layout spacing follows the same width.
+- Revised resource, learning module and assessment headings to identify the event, with the specific title in the details or body. Preserved administrator-entered message content and delivery behavior.
+- Backend TypeScript no-emit check passed. Node tests for email presentation, announcements and campaign attachments passed (21 tests). Email presentation tests capture messages locally without delivery.
+- Real inbox rendering and mobile email-client compatibility remain unverified. Recommend testing Gmail and Outlook before rollout, replacing placeholder policy links, and reviewing the automatic registration link in campaigns.
+
+## Homepage FAQ review additions
+
+- Added the five questions from IFIP Website Review covering certification, assessment, fees and live sessions. Existing FAQ entries and accordion behavior are unchanged.
+- From ifip-frontend, scoped ESLint for components/home/FaqSection.tsx and TypeScript with tsconfig.build.json passed. Rendered browser review was not run.

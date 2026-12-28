@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { Request, Response } from 'express';
 import { Types, type PipelineStage } from 'mongoose';
 import cloudinary from '../config/cloudinary.js';
+import { testCloudFolder } from '../utils/localTestMode.js';
 import { Application } from '../models/Application.js';
 import { Applicant } from '../models/Applicants.js';
 import { User } from '../models/User.js';
@@ -429,6 +430,7 @@ export const assignApplicationCohort = async (req: Request, res: Response) => {
         }
         
         app.cohortId = cohort._id as any;
+        app.lastCohortTransferId = undefined;
         app.status = 'active';
         await app.save();
         
@@ -1876,7 +1878,7 @@ export const uploadPendingApplicantCv = async (req: Request, res: Response) => {
             }, 45000);
 
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'auto', folder: 'ifipp/cvs' },
+                { resource_type: 'auto', folder: testCloudFolder('ifipp/cvs') },
                 (error, result) => {
                     clearTimeout(timer);
                     if (error || !result) {
@@ -2031,7 +2033,7 @@ export const recordManualPaymentForApplicant = async (req: Request, res: Respons
                 }, 45000);
 
                 const stream = cloudinary.uploader.upload_stream(
-                    { resource_type: 'auto', folder: 'ifipp/receipts' },
+                { resource_type: 'auto', folder: testCloudFolder('ifipp/receipts') },
                     (error, result) => {
                         clearTimeout(timer);
                         if (error || !result) {

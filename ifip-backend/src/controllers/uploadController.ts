@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { CohortConfig } from '../models/CohortConfig.js';
 import { logAction } from '../utils/auditLogger.js';
 import { updateContentVersion } from './contentVersionController.js';
+import { testCloudFolder } from '../utils/localTestMode.js';
 
 
 export const formatResumePublicId = (name: string, id: string, ext = 'pdf'): string => {
@@ -48,7 +49,7 @@ export const uploadCvAuth = async (req: Request, res: Response) => {
             }, 45000);
 
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'raw', folder: 'ifipp/cvs', public_id: publicId, overwrite: true, invalidate: true },
+                { resource_type: 'raw', folder: testCloudFolder('ifipp/cvs'), public_id: publicId, overwrite: true, invalidate: true },
                 (error, result) => {
                     clearTimeout(timer);
                     if (error || !result) {
@@ -95,7 +96,7 @@ export const uploadAvatarAuth = async (req: Request, res: Response) => {
             const stream = cloudinary.uploader.upload_stream(
                 {
                     resource_type: 'image',
-                    folder: 'ifipp/avatars',
+                    folder: testCloudFolder('ifipp/avatars'),
                     transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }]
                 },
                 (error, result) => (error || !result ? reject(error) : resolve(result as { secure_url: string }))
@@ -145,7 +146,7 @@ export const uploadLogo = async (req: Request, res: Response) => {
     try {
         const uploadResult = await new Promise<{ secure_url: string }>((resolve, reject) => {
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'image', folder: 'ifipp/partners' },
+                { resource_type: 'image', folder: testCloudFolder('ifipp/partners') },
                 (error, result) => (error || !result ? reject(error) : resolve(result as { secure_url: string }))
             );
             stream.end(req.file!.buffer);
@@ -170,7 +171,7 @@ export const uploadBrochure = async (req: Request, res: Response) => {
     try {
         const uploadResult = await new Promise<{ secure_url: string }>((resolve, reject) => {
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'image', folder: 'ifipp/brochures' },
+                { resource_type: 'image', folder: testCloudFolder('ifipp/brochures') },
                 (error, result) => (error || !result ? reject(error) : resolve(result as { secure_url: string }))
             );
             stream.end(req.file!.buffer);
@@ -200,13 +201,14 @@ export const uploadBrochure = async (req: Request, res: Response) => {
 export const getUploadSignature = async (req: Request, res: Response) => {
     try {
         const timestamp = Math.round(new Date().getTime() / 1000);
-        const folder = req.query.folder ? String(req.query.folder) : 'ifipp/cvs';
+        const requestedFolder = req.query.folder ? String(req.query.folder) : 'ifipp/cvs';
+        const folder = testCloudFolder(requestedFolder);
         const resource_type = req.query.resource_type ? String(req.query.resource_type) : 'raw';
 
         let public_id: string | undefined;
 
         // When uploading CVs/resumes, generate a clean filename incorporating the applicant's name
-        if (folder === 'ifipp/cvs' || folder === 'ifipp/job-cvs') {
+        if (requestedFolder === 'ifipp/cvs' || requestedFolder === 'ifipp/job-cvs') {
             let candidateName = '';
             let candidateId = '';
 
@@ -283,7 +285,7 @@ export const uploadModuleTaskEvidence = async (req: Request, res: Response) => {
             }, 120000);
 
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: resourceType, folder: 'ifipp/module-task-evidence' },
+                { resource_type: resourceType, folder: testCloudFolder('ifipp/module-task-evidence') },
                 (error, result) => {
                     clearTimeout(timer);
                     if (error || !result) {
@@ -348,7 +350,7 @@ export const uploadResourceFile = async (req: Request, res: Response) => {
             }, 30000);
 
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'auto', folder: 'ifipp/resources' },
+                { resource_type: 'auto', folder: testCloudFolder('ifipp/resources') },
                 (error, result) => {
                     clearTimeout(timer);
                     if (error || !result) {
@@ -398,7 +400,7 @@ export const uploadAltCertificate = async (req: Request, res: Response) => {
             }, 60000);
 
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: 'auto', folder: 'ifipp/certificates' },
+                { resource_type: 'auto', folder: testCloudFolder('ifipp/certificates') },
                 (error, result) => {
                     clearTimeout(timer);
                     if (error || !result) {
@@ -546,7 +548,7 @@ export const uploadJobApplicationCv = async (req: Request, res: Response) => {
             const stream = cloudinary.uploader.upload_stream(
                 {
                     resource_type: 'raw',
-                    folder: 'ifipp/job-cvs',
+                    folder: testCloudFolder('ifipp/job-cvs'),
                     public_id: publicId,
                     overwrite: true,
                     invalidate: true,

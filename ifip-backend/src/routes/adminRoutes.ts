@@ -4,6 +4,7 @@ import { addNewMarketingCampaignContacts, createMarketingCampaign, deleteMarketi
 import { Router } from 'express';
 import { approveBankTransfer, attachEmailedTransferProof, downloadTransferReceipt, resendTransferSetup, reviewBankTransfer, uploadTransferReceipt } from '../controllers/bankTransferController.js';
 import { recordHiringOutcome } from '../controllers/hiringOutcomeController.js';
+import { previewCohortTransfer, executeCohortTransfer, listCohortTransfers, reverseCohortTransfer } from '../controllers/cohortTransferController.js';
 import multer from 'multer';
 import { authenticate, authorize, requireAdminConfirmation } from '../middleware/auth.js';
 import { confirmAdminPassword, limitAdminPasswordConfirmation } from '../services/adminPasswordConfirmation.js';
@@ -246,6 +247,10 @@ router.get('/waitlist', getWaitlist);
 router.delete('/waitlist/:id', deleteWaitlistEntry);
 
 router.get('/cohorts', getCohorts);
+router.get('/cohort-transfers', listCohortTransfers);
+router.post('/cohort-transfers/preview', previewCohortTransfer);
+router.post('/cohort-transfers', requireAdminConfirmation, executeCohortTransfer);
+router.post('/cohort-transfers/:id/reverse', requireAdminConfirmation, reverseCohortTransfer);
 router.post('/cohorts', createCohort);
 router.get('/cohorts/:id/waitlist', getCohortWaitlistStatus);
 router.post('/cohorts/:id/waitlist/retry', retryCohortWaitlistDelivery);

@@ -1,4 +1,5 @@
 import type { Attachment } from '@getoutbox/sdk';
+import { testCloudFolder } from './localTestMode.js';
 
 export const MAX_MARKETING_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_MARKETING_CAMPAIGN_ATTACHMENT_BYTES = 5 * 1024 * 1024;
@@ -54,7 +55,7 @@ export function validateMarketingCampaignAttachments(value: unknown, cloudName: 
     for (const attachment of attachments) {
         const extension = typeof attachment?.filename === 'string' ? attachment.filename.slice(attachment.filename.lastIndexOf('.')).toLowerCase() : '';
         const supported = supportedTypes[extension];
-        if (!attachment || typeof attachment.publicId !== 'string' || !attachment.publicId.startsWith('ifipp/marketing-campaigns/') ||
+        if (!attachment || typeof attachment.publicId !== 'string' || !attachment.publicId.startsWith(testCloudFolder('ifipp/marketing-campaigns') + '/') ||
             typeof attachment.filename !== 'string' || !attachment.filename.trim() || attachment.filename.length > 180 ||
             !supported || supported.contentType !== attachment.contentType || supported.resourceType !== attachment.resourceType ||
             !Number.isSafeInteger(attachment.size) || attachment.size <= 0 || attachment.size > MAX_MARKETING_ATTACHMENT_BYTES ||
@@ -63,7 +64,7 @@ export function validateMarketingCampaignAttachments(value: unknown, cloudName: 
         let parsed: URL;
         try { parsed = new URL(attachment.url); } catch { throw new Error('One or more attachment links are invalid.'); }
         if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com' ||
-            !parsed.pathname.startsWith(`/${cloudName}/${attachment.resourceType}/upload/`) || !parsed.pathname.includes('/ifipp/marketing-campaigns/')) {
+            !parsed.pathname.startsWith(`/${cloudName}/${attachment.resourceType}/upload/`) || !parsed.pathname.includes('/' + testCloudFolder('ifipp/marketing-campaigns') + '/')) {
             throw new Error('One or more attachment links are invalid. Upload the files again.');
         }
         if (seen.has(attachment.publicId)) throw new Error('The same attachment cannot be added more than once.');
@@ -79,7 +80,7 @@ export async function downloadMarketingCampaignEmailAttachments(
     return Promise.all(attachments.map(async (attachment) => {
         const url = new URL(attachment.url);
         if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com' ||
-            !url.pathname.startsWith(`/${cloudName}/${attachment.resourceType}/upload/`) || !url.pathname.includes('/ifipp/marketing-campaigns/')) {
+            !url.pathname.startsWith(`/${cloudName}/${attachment.resourceType}/upload/`) || !url.pathname.includes('/' + testCloudFolder('ifipp/marketing-campaigns') + '/')) {
             throw new Error('Campaign attachment URL is invalid.');
         }
         const response = await fetcher(url, { signal: AbortSignal.timeout(30_000) });

@@ -11,6 +11,7 @@ export interface IApplication extends Document {
     userId: Types.ObjectId;
     paymentId?: Types.ObjectId;
     cohortId?: Types.ObjectId;
+    lastCohortTransferId?: Types.ObjectId;
     fullName?: string;
     phone?: string;
     dob?: Date;
@@ -38,6 +39,7 @@ const applicationSchema = new Schema<IApplication>(
         userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         paymentId: { type: Schema.Types.ObjectId, ref: 'Payment', unique: true, sparse: true },
         cohortId: { type: Schema.Types.ObjectId, ref: 'Cohort' },
+        lastCohortTransferId: { type: Schema.Types.ObjectId, ref: 'CohortTransfer' },
         fullName: String,
         phone: String,
         dob: Date,

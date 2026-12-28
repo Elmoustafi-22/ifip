@@ -36,3 +36,6 @@ docs/
 /docs/redesign/**/baseline/**/*.png
 /docs/redesign/**/verification/**/*.png
 /docs/redesign/**/verification/**/*.html
+docker-compose.test-db.yml
+.gitattributes
+LOCAL_TEST_DATABASE.md

@@ -26,6 +26,7 @@ import LevyPricingForm from "@/components/admin/LevyPricingForm";
 import RegistrationNoticeForm from "@/components/admin/RegistrationNoticeForm";
 import ExportApplicantsModal from "@/components/admin/ExportApplicantsModal";
 import CohortWaitlistControls from "@/components/admin/CohortWaitlistControls";
+import CohortTransferControls from "@/components/admin/CohortTransferControls";
 import { 
   getAdminStats, 
   getCohortConfig, 
@@ -679,6 +680,7 @@ export default function AdminDashboardPage() {
               <h2 className="text-base font-bold text-[#000666]">
                 Cohorts
               </h2>
+              <CohortTransferControls cohorts={cohorts} selectedCohortId={selectedCohortId} onTransferred={fetchAdminDashboard} />
             </div>
 
             {/* Desktop Cohort Table */}

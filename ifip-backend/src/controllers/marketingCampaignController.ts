@@ -8,6 +8,7 @@ import { renderMarketingCampaignEmail } from '../services/marketingCampaigns.js'
 import { env } from '../config/env.js';
 import { getPaidFullLearnerEmails } from '../utils/marketingAudience.js';
 import cloudinary from '../config/cloudinary.js';
+import { testCloudFolder } from '../utils/localTestMode.js';
 import { inspectMarketingCampaignUpload, validateMarketingCampaignAttachments } from '../utils/marketingCampaignAttachments.js';
 import { downloadMarketingCampaignEmailAttachments } from '../utils/marketingCampaignAttachments.js';
 import { sendMarketingEmail } from '../services/emailService.js';
@@ -63,7 +64,7 @@ export async function uploadMarketingCampaignAttachment(req: Request, res: Respo
         const result = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('Image storage upload timed out after 30 seconds. Check storage configuration or retry.')), 30_000);
             const stream = cloudinary.uploader.upload_stream(
-                { resource_type: inspected.resourceType, folder: 'ifipp/marketing-campaigns', use_filename: true, unique_filename: true },
+                { resource_type: inspected.resourceType, folder: testCloudFolder('ifipp/marketing-campaigns'), use_filename: true, unique_filename: true },
                 (error, uploaded) => {
                     clearTimeout(timer);
                     if (error || !uploaded) reject(error || new Error('Cloudinary upload returned an empty result.'));
@@ -80,7 +81,7 @@ export async function uploadMarketingCampaignAttachment(req: Request, res: Respo
 
 export async function deleteMarketingCampaignAttachment(req: Request, res: Response) {
     const { publicId, resourceType } = req.body ?? {};
-    if (typeof publicId !== 'string' || !publicId.startsWith('ifipp/marketing-campaigns/') || !['image', 'raw'].includes(resourceType)) {
+    if (typeof publicId !== 'string' || !publicId.startsWith(testCloudFolder('ifipp/marketing-campaigns') + '/') || !['image', 'raw'].includes(resourceType)) {
         res.status(400).json({ message: 'This attachment cannot be removed.' }); return;
     }
     if (await MarketingCampaign.exists({ 'attachments.publicId': publicId })) {

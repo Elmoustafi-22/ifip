@@ -4,20 +4,26 @@ import { env } from '../config/env.js';
 import { Cohort, type ICohort } from '../models/Cohort.js';
 import type { IPartnerOrganization } from '../models/PartnerOrganization.js';
 import { announcementEmailHtml, escapeAnnouncementHtml } from '../utils/announcementMessage.js';
+import { appendFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { isAllowedTestRecipient, isLocalTestMode } from '../utils/localTestMode.js';
 
 const outbox = new Outbox({ apiKey: env.OUTBOX_API_KEY });
 
 export const EMAIL_SENDERS = {
-    DEFAULT: 'Islamic Finance Internship Program',
-    ADMISSIONS: 'IFIP Team',
-    ACADEMIC: 'IFIP Academic Team',
-    PARTNER: 'IFIP Partner Network',
-    PLACEMENT: 'IFIP Placement Office',
-    SECURITY: 'IFIP Security',
-    ADMIN: 'IFIP Administration',
+    DEFAULT: 'IFIP',
+    ADMISSIONS: 'IFIP',
+    ACADEMIC: 'IFIP',
+    PARTNER: 'IFIP',
+    PLACEMENT: 'IFIP',
+    SECURITY: 'IFIP',
+    ADMIN: 'IFIP',
 } as const;
 
 export async function sendMarketingEmail(to: string, subject: string, html: string, oneClickUnsubscribeUrl: string | null, idempotencyKey: string, attachments: Attachment[] = []) {
+    if (isLocalTestMode() && (process.env.IFIP_TEST_EMAIL_DELIVERY !== 'true' || !isAllowedTestRecipient(to))) {
+        throw new Error('Marketing delivery is disabled for this local test recipient.');
+    }
     return outbox.send({
         from: env.EMAIL_FROM, fromName: EMAIL_SENDERS.ADMISSIONS, replyTo: env.EMAIL_REPLY_TO, to, subject, html,
         ...(oneClickUnsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${oneClickUnsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
@@ -26,6 +32,15 @@ export async function sendMarketingEmail(to: string, subject: string, html: stri
 }
 
 const send = async (to: string, subject: string, html: string, senderName: string = EMAIL_SENDERS.DEFAULT, reportFailure = false, metadata?: Record<string, string>) => {
+    if (isLocalTestMode() && process.env.IFIP_TEST_EMAIL_DELIVERY === 'true' && !isAllowedTestRecipient(to)) {
+        throw new Error('Recipient is not in the local test email allowlist.');
+    }
+    if (isLocalTestMode() && process.env.IFIP_TEST_EMAIL_DELIVERY !== 'true') {
+        await appendFile(resolve(process.cwd(), '.env.local-test-mail.jsonl'),
+            JSON.stringify({ to, subject, html, createdAt: new Date().toISOString() }) + '\n',
+            { encoding: 'utf8', mode: 0o600 });
+        return;
+    }
     // Transactional emails are separate from campaign preferences. Marketing messages
     // carry their own authenticated unsubscribe links and List-Unsubscribe headers.
     const unsubscribeBlock = `
@@ -72,9 +87,9 @@ export const sendAdminMfaSetupCode = (to: string, code: string) => send(
 const LOGO_WHITE_WORDMARK_URL = "https://res.cloudinary.com/dwryrfa1u/image/upload/v1783863951/logo-white-wordmark_bkpjzz.png";
 
 // Common wrapper styles
-const wrapperStyle = "background-color: #FFF9EF; padding: 40px 16px; font-family: 'Sora', 'Segoe UI', Arial, sans-serif; min-height: 100%;";
-const cardStyle = "max-width: 600px; margin: 0 auto; bg-color: #FFFFFF; background-color: #FFFFFF; border: 1px solid #E7E2D8; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,6,102,0.03);";
-const contentContainerStyle = "padding: 40px 32px;";
+const wrapperStyle = "background-color: #FFF9EF; padding: 12px 6px; font-family: 'Sora', 'Segoe UI', Arial, sans-serif; min-height: 100%;";
+const cardStyle = "width: 100%; max-width: 680px; margin: 0 auto; bg-color: #FFFFFF; background-color: #FFFFFF; border: 1px solid #E7E2D8; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,6,102,0.03);";
+const contentContainerStyle = "padding: 20px 18px;";
 
 export const sendOtpEmail = async (to: string, otp: string, requestId?: string) => {
     const formattedCode = otp;
@@ -83,9 +98,9 @@ export const sendOtpEmail = async (to: string, otp: string, requestId?: string) 
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
@@ -101,7 +116,7 @@ export const sendOtpEmail = async (to: string, otp: string, requestId?: string) 
                         ${formattedCode}
                     </span>
                     <div style="display: inline-flex; align-items: center; justify-content: center; margin-top: 16px; color: #80D8FF; opacity: 0.85; font-size: 11px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase;">
-                        <span style="margin-right: 6px; font-size: 14px;">⏱</span> EXPIRES IN ${env.OTP_EXPIRY_MINUTES} MINUTES
+                        EXPIRES IN ${env.OTP_EXPIRY_MINUTES} MINUTES
                     </div>
                 </div>
                 
@@ -109,7 +124,6 @@ export const sendOtpEmail = async (to: string, otp: string, requestId?: string) 
                 <div style="background-color: #FDFBF7; border-left: 4px solid #000666; padding: 20px; border-radius: 6px; border: 1px solid #E7E2D8; border-left: 4px solid #000666; margin-bottom: 32px; text-align: left;">
                     <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                            <td style="vertical-align: top; width: 32px; font-size: 20px; color: #000666;">🛡️</td>
                             <td style="vertical-align: top;">
                                 <h3 style="font-size: 13px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Secure Verification</h3>
                                 <p style="font-size: 13px; color: #454652; line-height: 1.5; margin: 0;">This code ensures that your application remains private and protected within the Islamic Finance Internship Program ecosystem.</p>
@@ -158,7 +172,6 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
 
     const infoCardHtml = isPaid
         ? `<tr>
-            <td style="vertical-align: top; width: 32px; font-size: 18px; color: #006591;">ℹ️</td>
             <td style="vertical-align: top;">
                 <p style="font-size: 13px; color: #454652; line-height: 1.6; margin: 0;">
                     Your payment has been successfully processed and verified. You can use this link to resume and finalize your registration at any time. Your draft progress is saved permanently.
@@ -166,7 +179,6 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
             </td>
            </tr>`
         : `<tr>
-            <td style="vertical-align: top; width: 32px; font-size: 18px; color: #006591;">ℹ️</td>
             <td style="vertical-align: top;">
                 <p style="font-size: 13px; color: #454652; line-height: 1.6; margin: 0;">
                     You can use this link to resume your registration from where you stopped at any time. Your draft progress is saved and will remain available until the cohort closes.
@@ -178,7 +190,7 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
+            <div style="padding: 20px 18px 0; text-align: center;">
                 <img src="${LOGO_HEADER_URL}" style="height: 56px; max-height: 56px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
             </div>
             
@@ -204,7 +216,6 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
                     </table>
                     <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                            <td style="vertical-align: top; width: 32px; font-size: 18px; color: #10B981;">🛡️</td>
                             <td style="vertical-align: top;">
                                 <p style="font-size: 13px; color: #454652; line-height: 1.6; margin: 0; font-style: italic;">
                                     The Islamic Finance Internship Program ensures your data remains secure and private.
@@ -221,13 +232,13 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
                         <tr>
                             <td style="padding: 0 12px; vertical-align: middle;">
                                 <a href="${env.CLIENT_URL}/help" style="color: #000666; text-decoration: none;">
-                                    💬&nbsp;Help Center
+                                    &nbsp;Help Center
                                 </a>
                             </td>
                             <td style="padding: 0 12px; color: #E7E2D8; vertical-align: middle;">&bull;</td>
                             <td style="padding: 0 12px; vertical-align: middle;">
                                 <a href="mailto:ifip.program@gmail.com" style="color: #000666; text-decoration: none;">
-                                    ✉️&nbsp;Contact Us
+                                    &nbsp;Contact Us
                                 </a>
                             </td>
                         </tr>
@@ -236,19 +247,17 @@ export const sendResumeLinkEmail = async (to: string, resumeToken: string, isPai
             </div>
             
             <!-- Bottom Footer Block -->
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</h3>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 16px 0;">
-                    © 2026 Islamic Finance Internship Program. All rights reserved.
+                     &copy; 2026 Islamic Finance Internship Program. All rights reserved.
                 </p>
                 <div style="font-size: 11px; font-weight: bold; margin-bottom: 20px;">
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Terms of Service</a> &bull;
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Privacy Policy</a> &bull;
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Ethical Guidelines</a>
                 </div>
-                <div style="font-size: 18px; color: #767683; display: inline-flex; gap: 16px; opacity: 0.65;">
-                    🌐 &nbsp; 🎓 &nbsp; 🌍
-                </div>
+
             </div>
         </div>
     </div>
@@ -264,21 +273,17 @@ export const sendPaymentSuccessEmail = async (to: string, resumeToken: string, c
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
+            <div style="padding: 20px 18px 0; text-align: center;">
                 <img src="${LOGO_HEADER_URL}" style="height: 56px; max-height: 56px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 96px; height: 3px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 1.5px;"></div>
+                <div style="width: 96px; height: 3px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 1.5px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
-                <!-- Green Success Check -->
-                <div style="width: 56px; height: 56px; background-color: rgba(16,185,129,0.1); border: 1.5px solid #10B981; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 24px auto; color: #10B981; font-size: 24px; font-weight: bold; line-height: 56px; text-align: center;">
-                    ✓
-                </div>
                 
                 <h1 style="font-family: Georgia, serif; font-size: 28px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 12px 0;">Payment Confirmed</h1>
                 <p style="font-size: 13px; color: #10B981; font-weight: bold; text-align: center; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 24px 0;">Commitment Levy Received</p>
                 
-                <div style="max-width: 440px; margin: 0 auto; text-align: center; font-size: 15px; color: #454652; line-height: 1.6;">
+                <div style="width: 100%; margin: 0 auto; text-align: center; font-size: 15px; color: #454652; line-height: 1.6;">
                     <p style="margin: 0 0 16px 0;">Your commitment levy payment has been successfully verified.</p>
                     <p style="margin: 0 0 32px 0;">
                         To secure your seat in the upcoming cohort, please complete the remaining sections of your application: Academic Background, Program Interests & Skills, and your Statement of Motivation.
@@ -301,7 +306,6 @@ export const sendPaymentSuccessEmail = async (to: string, resumeToken: string, c
                 <div style="background-color: #FDFBF7; border-left: 4px solid #000666; padding: 16px 20px; border-radius: 6px; border: 1px solid #E7E2D8; border-left: 4px solid #000666; margin-bottom: 32px; text-align: left;">
                     <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                            <td style="vertical-align: top; width: 28px; font-size: 16px; color: #000666;">ℹ️</td>
                             <td style="vertical-align: top;">
                                 <p style="font-size: 13px; color: #454652; line-height: 1.5; margin: 0;">Need help completing your application? Reply directly to this email or contact support at <a href="mailto:ifip.program@gmail.com" style="color: #000666; font-weight: bold;">ifip.program@gmail.com</a>.</p>
                             </td>
@@ -321,7 +325,7 @@ export const sendPaymentSuccessEmail = async (to: string, resumeToken: string, c
                     <a href="#" style="color: #80D8FF; text-decoration: none; margin: 0 8px;">Ethical Guidelines</a>
                 </div>
                 <p style="font-size: 10px; color: #80D8FF; opacity: 0.7; max-width: 360px; margin: 0 auto; line-height: 1.6;">
-                    © 2026 Islamic Finance Internship Program. All rights reserved. This email was sent to you as part of your application to the IFIP.
+                     &copy; 2026 Islamic Finance Internship Program. All rights reserved. This email was sent to you as part of your application to the IFIP.
                 </p>
             </div>
         </div>
@@ -338,20 +342,16 @@ export const sendSetPasswordEmail = async (to: string, setPasswordToken: string,
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
+            <div style="padding: 20px 18px 0; text-align: center;">
                 <img src="${LOGO_HEADER_URL}" style="height: 56px; max-height: 56px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 96px; height: 3px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 1.5px;"></div>
+                <div style="width: 96px; height: 3px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 1.5px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
-                <!-- Green Success Check -->
-                <div style="width: 56px; height: 56px; background-color: rgba(16,185,129,0.1); border: 1.5px solid #10B981; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 24px auto; color: #10B981; font-size: 24px; font-weight: bold; line-height: 56px; text-align: center;">
-                    ✓
-                </div>
                 
                 <h1 style="font-family: Georgia, serif; font-size: 28px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 24px 0;">Application Submitted</h1>
                 
-                <div style="max-width: 440px; margin: 0 auto; text-align: center; font-size: 15px; color: #454652; line-height: 1.6;">
+                <div style="width: 100%; margin: 0 auto; text-align: center; font-size: 15px; color: #454652; line-height: 1.6;">
                     <p style="margin: 0 0 16px 0;">Thank you for submitting your application to the Islamic Finance Internship Program.</p>
                     <p style="margin: 0 0 32px 0;">
                         Your application has been received successfully and is under review. To access your candidate workspace and monitor your application status, please finalize your account security by setting a password.
@@ -382,7 +382,7 @@ export const sendSetPasswordEmail = async (to: string, setPasswordToken: string,
                     <a href="#" style="color: #80D8FF; text-decoration: none; margin: 0 8px;">Ethical Guidelines</a>
                 </div>
                 <p style="font-size: 10px; color: #80D8FF; opacity: 0.7; max-width: 360px; margin: 0 auto; line-height: 1.6;">
-                    © 2026 Islamic Finance Internship Program. All rights reserved. This email was sent to you as part of your application to the IFIP.
+                     &copy; 2026 Islamic Finance Internship Program. All rights reserved. This email was sent to you as part of your application to the IFIP.
                 </p>
             </div>
         </div>
@@ -399,7 +399,7 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
+            <div style="padding: 20px 18px 0; text-align: center;">
                 <img src="${LOGO_HEADER_URL}" style="height: 56px; max-height: 56px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
             </div>
             
@@ -422,7 +422,6 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
                 <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-radius: 12px; padding: 24px; text-align: left; margin-bottom: 32px;">
                     <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px;">
                         <tr>
-                            <td style="vertical-align: top; width: 32px; font-size: 18px; color: #006591;">ℹ️</td>
                             <td style="vertical-align: top;">
                                 <p style="font-size: 13px; color: #454652; line-height: 1.6; margin: 0;">
                                     This link is valid for 1 hour. If you did not request this password reset, you can safely ignore this email — your password will remain unchanged.
@@ -432,7 +431,6 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
                     </table>
                     <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                            <td style="vertical-align: top; width: 32px; font-size: 18px; color: #10B981;">🛡️</td>
                             <td style="vertical-align: top;">
                                 <p style="font-size: 13px; color: #454652; line-height: 1.6; margin: 0; font-style: italic;">
                                     The Islamic Finance Internship Program ensures your data remains secure and private.
@@ -449,13 +447,13 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
                         <tr>
                             <td style="padding: 0 12px; vertical-align: middle;">
                                 <a href="${env.CLIENT_URL}" style="color: #000666; text-decoration: none;">
-                                    💬&nbsp;Help Center
+                                    &nbsp;Help Center
                                 </a>
                             </td>
                             <td style="padding: 0 12px; color: #E7E2D8; vertical-align: middle;">&bull;</td>
                             <td style="padding: 0 12px; vertical-align: middle;">
                                 <a href="mailto:ifip.program@gmail.com" style="color: #000666; text-decoration: none;">
-                                    ✉️&nbsp;Contact Us
+                                    &nbsp;Contact Us
                                 </a>
                             </td>
                         </tr>
@@ -464,19 +462,17 @@ export const sendPasswordResetEmail = async (to: string, resetToken: string) => 
             </div>
             
             <!-- Bottom Footer Block -->
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</h3>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0; text-align: center;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 16px 0;">
-                    © 2026 Islamic Finance Internship Program. All rights reserved.
+                     &copy; 2026 Islamic Finance Internship Program. All rights reserved.
                 </p>
                 <div style="font-size: 11px; font-weight: bold; margin-bottom: 20px;">
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Terms of Service</a> &bull;
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Privacy Policy</a> &bull;
                     <a href="#" style="color: #454652; text-decoration: none; margin: 0 8px;">Ethical Guidelines</a>
                 </div>
-                <div style="font-size: 18px; color: #767683; display: inline-flex; gap: 16px; opacity: 0.65;">
-                    🌐 &nbsp; 🎓 &nbsp; 🌍
-                </div>
+
             </div>
         </div>
     </div>
@@ -520,9 +516,9 @@ export const sendPartnerApplicationReceived = async (to: string, companyName: st
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Partnership Application Received</h1>
@@ -540,10 +536,10 @@ export const sendPartnerApplicationReceived = async (to: string, companyName: st
                     <p style="font-size: 14px; color: #454652; margin: 8px 0 0 0; line-height: 1.6;">Our team will review your application and reach out to you with a decision. This typically takes 3–5 business days.</p>
                 </div>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 8px 0;">For enquiries, reach out to us at <a href="mailto:ifip.program@gmail.com" style="color: #000666;">ifip.program@gmail.com</a>.</p>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -555,12 +551,12 @@ export const sendPartnerApplicationApproved = async (to: string, companyName: st
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">🎉 Welcome to IFIP's Partner Network!</h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;"> Welcome to the IFIP partner network</h1>
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                     Dear <strong>${contactPerson}</strong>,
                 </p>
@@ -575,9 +571,9 @@ export const sendPartnerApplicationApproved = async (to: string, companyName: st
                     We look forward to building a rewarding partnership with you.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -589,9 +585,9 @@ export const sendPartnerApplicationDeclined = async (to: string, companyName: st
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Partnership Application Update</h1>
@@ -610,10 +606,10 @@ export const sendPartnerApplicationDeclined = async (to: string, companyName: st
                     We appreciate your time and effort, and we wish your organization continued success.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0 0 8px 0;">For enquiries, reach out to us at <a href="mailto:ifip.program@gmail.com" style="color: #000666;">ifip.program@gmail.com</a>.</p>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -625,9 +621,9 @@ export const sendWaitlistEmail = async (to: string, cohortName: string) => {
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Waitlist Confirmation</h1>
@@ -644,9 +640,9 @@ export const sendWaitlistEmail = async (to: string, cohortName: string) => {
                     Thank you for your interest in our program.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -713,9 +709,9 @@ export const sendCohortWelcomeEmail = async (to: string, fullName: string, cohor
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Welcome to ${cohortName}!</h1>
@@ -736,9 +732,9 @@ export const sendCohortWelcomeEmail = async (to: string, fullName: string, cohor
                     We look forward to seeing you excel in the course!
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -752,9 +748,9 @@ export const sendAssessmentGradedEmail = async (to: string, fullName: string, as
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Assessment Results Released</h1>
@@ -775,9 +771,9 @@ export const sendAssessmentGradedEmail = async (to: string, fullName: string, as
                     Visit your dashboard to view detailed feedback or retake where applicable.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -789,12 +785,12 @@ export const sendPlacementMatchedEmail = async (to: string, fullName: string, pa
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Internship Placement Matched!</h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Internship placement confirmed</h1>
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                     Dear <strong>${fullName}</strong>,
                 </p>
@@ -817,9 +813,9 @@ export const sendPlacementMatchedEmail = async (to: string, fullName: string, pa
                     Please check your dashboard placements tab for further guidelines and next steps.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -831,9 +827,9 @@ export const sendPasswordChangedAlert = async (to: string, email: string) => {
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #dc2626; text-align: center; margin: 0 0 16px 0;">Security Alert: Password Changed</h1>
@@ -849,9 +845,9 @@ export const sendPasswordChangedAlert = async (to: string, email: string) => {
                     </p>
                 </div>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -863,9 +859,9 @@ export const sendAdminEnrollmentDigest = async (to: string, newStudentCount: num
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Daily Enrollment Digest</h1>
@@ -881,9 +877,9 @@ export const sendAdminEnrollmentDigest = async (to: string, newStudentCount: num
                     </a>
                 </div>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -908,9 +904,9 @@ export const renderCustomBroadcastEmail = (title: string, message: string) => {
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Announcement: ${escapeAnnouncementHtml(title)}</h1>
@@ -921,9 +917,9 @@ export const renderCustomBroadcastEmail = (title: string, message: string) => {
                     Please check your dashboard notifications panel for other details.
                 </p>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -942,9 +938,9 @@ export const sendAdminInvitationEmail = async (to: string, name: string, role: s
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
@@ -958,7 +954,7 @@ export const sendAdminInvitationEmail = async (to: string, name: string, role: s
                 </p>
 
                 <!-- Invitation details box -->
-                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-radius: 8px; padding: 20px; margin-bottom: 28px;">
+                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-radius: 8px; padding: 14px; margin-bottom: 18px;">
                     <table style="width: 100%; border-collapse: collapse; font-size: 14px; text-align: left;">
                         <tr>
                             <td style="padding: 4px 0; color: #767683; font-weight: bold; width: 120px;">System Role:</td>
@@ -987,9 +983,9 @@ export const sendAdminInvitationEmail = async (to: string, name: string, role: s
                 </p>
             </div>
             
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1030,9 +1026,9 @@ export const sendAdminPartnerApplicationReceived = async (to: string, companyNam
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">New Partner Application</h1>
@@ -1043,7 +1039,7 @@ export const sendAdminPartnerApplicationReceived = async (to: string, companyNam
                     A new partnership application has been submitted by <strong>${companyName}</strong>.
                 </p>
                 
-                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-radius: 8px; padding: 20px; margin-bottom: 28px;">
+                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-radius: 8px; padding: 14px; margin-bottom: 18px;">
                     <table style="width: 100%; border-collapse: collapse; font-size: 14px; text-align: left;">
                         <tr>
                             <td style="padding: 4px 0; color: #767683; font-weight: bold; width: 120px;">Company Name:</td>
@@ -1068,9 +1064,9 @@ export const sendAdminPartnerApplicationReceived = async (to: string, companyNam
                     </a>
                 </div>
             </div>
-            <div style="background-color: #FDFBF7; padding: 32px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+            <div style="background-color: #FDFBF7; padding: 20px 16px; text-align: center; border-top: 1px solid #E7E2D8;">
+                <p style="font-family: Georgia, serif; font-size: 18px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1091,7 +1087,7 @@ export const sendPendingReminderEmail = async (
     const resumeUrl = resumeToken ? `${env.CLIENT_URL}/apply?token=${resumeToken}` : `${env.CLIENT_URL}/apply`;
     const firstName = fullName ? fullName.trim().split(' ')[0] : 'Applicant';
 
-    let subject = customSubject?.trim() || `Don't Miss Out — Complete Your IFIP Application`;
+    let subject = customSubject?.trim() || `Complete your IFIP application`;
     subject = subject
         .replace(/\{\{firstName\}\}/g, firstName)
         .replace(/\{\{currentStep\}\}/g, currentStep.toString());
@@ -1116,7 +1112,7 @@ export const sendPendingReminderEmail = async (
         bodyHtml = paragraphs;
     } else {
         bodyHtml = `
-            <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Don't Miss Out on Your IFIP Spot</h1>
+            <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Complete your application</h1>
             <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                 Hello ${firstName},
             </p>
@@ -1124,9 +1120,9 @@ export const sendPendingReminderEmail = async (
                 We noticed you started your application for the Islamic Finance Internship Program (IFIP) and reached <strong>Step ${currentStep} of 7</strong>.
             </p>
 
-            <div style="background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; padding: 20px; margin-bottom: 28px; text-align: center;">
+            <div style="background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; padding: 14px; margin-bottom: 18px; text-align: center;">
                 <p style="font-size: 14px; color: #3730A3; font-weight: bold; margin: 0 0 6px 0;">
-                    🟡 Cohort Spots Are Filling Up
+                     Cohort Spots Are Filling Up
                 </p>
                 <p style="font-size: 13px; color: #4338CA; margin: 0; line-height: 1.5;">
                     Spots in ${cohortName} are <strong>limited and filling up fast</strong>. Complete and submit your application before the cohort reaches capacity — your progress is saved and waiting for you.
@@ -1146,9 +1142,9 @@ export const sendPendingReminderEmail = async (
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
+            <div style="padding: 20px 18px 0; text-align: center;">
                 <img src="${LOGO_HEADER_URL}" style="height: 56px; max-height: 56px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             <div style="${contentContainerStyle}">
                 ${bodyHtml}
@@ -1164,8 +1160,8 @@ export const sendPendingReminderEmail = async (
                 </div>
             </div>
             <div style="background-color: #FDFBF7; padding: 24px 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 15px; font-weight: bold; color: #000666; margin: 0 0 6px 0;">Islamic Finance Internship Program</h3>
-                <p style="font-size: 11px; color: #767683; margin: 0;">© 2026 Islamic Finance Internship Program. All rights reserved.</p>
+                <p style="font-family: Georgia, serif; font-size: 15px; font-weight: bold; color: #000666; margin: 0 0 6px 0;">Islamic Finance Internship Program</p>
+                <p style="font-size: 11px; color: #767683; margin: 0;"> &copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>
@@ -1176,10 +1172,10 @@ export const sendPendingReminderEmail = async (
 
 // ─── Partner Portal Emails ─────────────────────────────────────────────────────
 
-const partnerWrapperStyle = "background-color: #f0f4f8; padding: 40px 16px; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; min-height: 100%;";
-const partnerCardStyle = "max-width: 600px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #d1d9e0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06);";
+const partnerWrapperStyle = "background-color: #f0f4f8; padding: 12px 6px; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; min-height: 100%;";
+const partnerCardStyle = "width: 100%; max-width: 680px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #d1d9e0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06);";
 const partnerHeaderStyle = "background-color: #0f172a; padding: 28px 32px; text-align: center;";
-const partnerContentStyle = "padding: 36px 32px;";
+const partnerContentStyle = "padding: 20px 18px;";
 const partnerBtnStyle = "display: inline-block; background-color: #0d9373; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-size: 15px; font-weight: 600; letter-spacing: 0.2px; margin: 24px 0;";
 const partnerFooterStyle = "background-color: #f8fafc; padding: 20px 32px; text-align: center; border-top: 1px solid #d1d9e0;";
 
@@ -1258,7 +1254,7 @@ export const sendInterestExpressedAlert = async (
             </div>
         </div>
     </div>`;
-    await send(recipientEmail, `New Placement Request: ${orgName} ➔ ${internName}`, html, EMAIL_SENDERS.PLACEMENT);
+    await send(recipientEmail, `New placement request: ${orgName} - ${internName}`, html, EMAIL_SENDERS.PLACEMENT);
 };
 
 export const sendInterestApprovedToPartner = async (
@@ -1382,12 +1378,12 @@ export const sendInterviewLoggedAlert = async (
                 <h1 style="font-size: 22px; font-weight: 700; color: #0f172a; margin: 0 0 16px 0;">${headerTitle}</h1>
                 <p style="font-size: 15px; color: #475569; line-height: 1.7;">
                     ${introText}<br><br>
-                    ${isReschedule ? '<span style="display: inline-block; background-color: #FEF3C7; color: #92400E; padding: 6px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-bottom: 12px;">⚠️ Schedule Change Notice: The partner adjusted the interview time.</span><br>' : ''}
+                    ${isReschedule ? '<span style="display: inline-block; background-color: #FEF3C7; color: #92400E; padding: 6px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-bottom: 12px;"> Schedule Change Notice: The partner adjusted the interview time.</span><br>' : ''}
                     <strong>Interview Details:</strong><br>
-                    📅 Date &amp; Time: <strong>${interviewDate}</strong><br>
-                    💻 Format: <strong>${format}</strong><br>
-                    ${interviewLink ? `🔗 Meeting Link: <a href="${interviewLink}" style="color: #0284c7; text-decoration: underline;">${interviewLink}</a><br>` : ''}
-                    ${interviewLocation ? `📍 Location / Notes: <strong>${interviewLocation}</strong><br>` : ''}
+                     Date &amp; Time: <strong>${interviewDate}</strong><br>
+                     Format: <strong>${format}</strong><br>
+                    ${interviewLink ? ` Meeting Link: <a href="${interviewLink}" style="color: #0284c7; text-decoration: underline;">${interviewLink}</a><br>` : ''}
+                    ${interviewLocation ? ` Location / Notes: <strong>${interviewLocation}</strong><br>` : ''}
                 </p>
                 <div style="margin-top: 24px;">
                     <a href="${env.CLIENT_URL}/admin/partners?tab=intern-requests" style="${partnerBtnStyle}">View Pipeline on Dashboard</a>
@@ -1433,10 +1429,10 @@ export const sendInterviewScheduledToIntern = async (
                     ${introText}<br><br>
                     ${isReschedule ? '<span style="display: inline-block; background-color: #FEF3C7; color: #92400E; padding: 8px 12px; border-radius: 4px; font-size: 13px; font-weight: 600; margin-bottom: 14px;">Important: This new schedule replaces your previously scheduled time.</span><br>' : ''}
                     <strong>Interview Details:</strong><br>
-                    📅 <strong>Date &amp; Time:</strong> ${interviewDate}<br>
-                    💻 <strong>Format:</strong> ${format}<br>
-                    ${interviewLink ? `🔗 <strong>Meeting Link:</strong> <a href="${interviewLink}" target="_blank" style="color: #0284c7; text-decoration: underline; word-break: break-all;">${interviewLink}</a><br>` : ''}
-                    ${interviewLocation ? `📍 <strong>Location / Notes:</strong> ${interviewLocation}<br>` : ''}
+                     <strong>Date &amp; Time:</strong> ${interviewDate}<br>
+                     <strong>Format:</strong> ${format}<br>
+                    ${interviewLink ? ` <strong>Meeting Link:</strong> <a href="${interviewLink}" target="_blank" style="color: #0284c7; text-decoration: underline; word-break: break-all;">${interviewLink}</a><br>` : ''}
+                    ${interviewLocation ? ` <strong>Location / Notes:</strong> ${interviewLocation}<br>` : ''}
                 </p>
                 <div style="margin-top: 24px; text-align: center;">
                     ${interviewLink ? `
@@ -1496,7 +1492,7 @@ export const sendOfferExtendedToIntern = async (to: string, internName: string, 
                 <img src="${LOGO_WHITE_WORDMARK_URL}" style="height: 40px; width: auto; display: block; margin: 0 auto;" alt="IFIP">
             </div>
             <div style="${partnerContentStyle}">
-                <h1 style="font-size: 22px; font-weight: 700; color: #0f172a; margin: 0 0 16px 0;">Placement Confirmed! 🎉</h1>
+                <h1 style="font-size: 22px; font-weight: 700; color: #0f172a; margin: 0 0 16px 0;">Placement Confirmed! </h1>
                 <p style="font-size: 15px; color: #475569; line-height: 1.7; margin: 0 0 16px 0;">
                     Dear <strong>${internName}</strong>,<br><br>
                     Congratulations! <strong>${orgName}</strong> has confirmed your placement following your interview.<br><br>
@@ -1525,9 +1521,9 @@ export const sendAccountActivatedWelcomeEmail = async (to: string, fullName: str
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
@@ -1565,7 +1561,7 @@ export const sendAccountActivatedWelcomeEmail = async (to: string, fullName: str
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
@@ -1646,28 +1642,19 @@ export const sendNewModuleNotificationEmail = async (params: {
     const { to, recipientName, moduleTitle, moduleOrder, estimatedDuration, description } = params;
     const nameStr = recipientName ? recipientName.trim() : 'Participant';
     const modulesUrl = `${env.CLIENT_URL}/dashboard/modules`;
-    const orderLabel = moduleOrder ? `Module ${moduleOrder}: ` : 'New Module: ';
     const durationText = estimatedDuration ? `${estimatedDuration} mins estimated` : 'Self-paced';
 
     const html = `
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
-                <div style="text-align: center; margin-bottom: 20px;">
-                    <span style="display: inline-block; background-color: #EEF2FF; color: #000666; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        📚 New Learning Module Released
-                    </span>
-                </div>
-
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">
-                    ${orderLabel}${moduleTitle}
-                </h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">New learning module</h1>
                 
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                     Dear <strong>${nameStr}</strong>,
@@ -1678,20 +1665,20 @@ export const sendNewModuleNotificationEmail = async (params: {
                 </p>
 
                 <!-- Module Details Card -->
-                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #000666; border-radius: 8px; padding: 20px; margin-bottom: 28px;">
-                    <h3 style="font-size: 16px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">
+                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #000666; border-radius: 8px; padding: 14px; margin-bottom: 18px;">
+                    <h2 style="font-size: 16px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">
                         ${moduleTitle}
-                    </h3>
+                    </h2>
                     ${description ? `<p style="font-size: 14px; color: #454652; line-height: 1.6; margin: 0 0 12px 0;">${description}</p>` : ''}
                     <div style="font-size: 13px; color: #767683; display: flex; gap: 16px;">
-                        <span>⏱ <strong>Duration:</strong> ${durationText}</span>
+                        <span><strong>Duration:</strong> ${durationText}</span>
                     </div>
                 </div>
 
                 <!-- CTA Button -->
                 <div style="text-align: center; margin: 32px 0;">
                     <a href="${modulesUrl}" style="display: inline-block; background-color: #000666; color: #ffffff; text-decoration: none; padding: 14px 36px; border-radius: 8px; font-size: 15px; font-weight: bold; letter-spacing: 0.3px; box-shadow: 0 4px 12px rgba(0,6,102,0.15);">
-                        Start Learning Now &rarr;
+                        View learning modules &rarr;
                     </a>
                 </div>
 
@@ -1702,7 +1689,7 @@ export const sendNewModuleNotificationEmail = async (params: {
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
@@ -1734,32 +1721,24 @@ export const sendNewAssessmentNotificationEmail = async (params: {
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
-                <div style="text-align: center; margin-bottom: 20px;">
-                    <span style="display: inline-block; background-color: #FEF3C7; color: #92400E; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        🎯 Assessment Unlocked
-                    </span>
-                </div>
-
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">
-                    ${assessmentTitle}
-                </h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">Assessment available</h1>
                 
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
 
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 24px 0;">
-                    A new module assessment has been published${moduleTitle ? ` for <strong>${moduleTitle}</strong>` : ''}. Complete this evaluation to demonstrate your mastery of the concepts and progress towards your certification.
+                    The assessment <strong>${assessmentTitle}</strong> is available${moduleTitle ? ` for <strong>${moduleTitle}</strong>` : ''}. Open it to review the instructions and begin your attempt.
                 </p>
 
                 <!-- Assessment Rules Card -->
-                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #10B981; border-radius: 8px; padding: 20px; margin-bottom: 28px;">
+                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #10B981; border-radius: 8px; padding: 14px; margin-bottom: 18px;">
                     <h3 style="font-size: 15px; font-weight: bold; color: #000666; margin: 0 0 12px 0;">Assessment Guidelines</h3>
                     <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #454652;">
                         ${passMark ? `<tr><td style="padding: 4px 0; font-weight: bold; width: 40%;">Pass Requirement:</td><td>${passMark}% minimum score</td></tr>` : ''}
@@ -1782,7 +1761,7 @@ export const sendNewAssessmentNotificationEmail = async (params: {
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
@@ -1812,39 +1791,31 @@ export const sendNewResourceNotificationEmail = async (params: {
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
-                <div style="text-align: center; margin-bottom: 20px;">
-                    <span style="display: inline-block; background-color: #F0F9FF; color: #006591; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        📁 New Resource Uploaded
-                    </span>
-                </div>
-
-                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">
-                    ${resourceTitle}
-                </h1>
+                <h1 style="font-family: Georgia, serif; font-size: 26px; font-weight: bold; color: #000666; text-align: center; margin: 0 0 16px 0;">New resource available</h1>
                 
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 20px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
 
                 <p style="font-size: 15px; color: #454652; line-height: 1.7; margin: 0 0 24px 0;">
-                    A new learning & program resource has been uploaded to your IFIP Resource Center. Log in to view or download the file.
+                    A new resource is available in the IFIP Resource Center. Sign in to view or download it.
                 </p>
 
                 <!-- Resource Details Card -->
-                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #006591; border-radius: 8px; padding: 20px; margin-bottom: 28px;">
-                    <h3 style="font-size: 16px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">
+                <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #006591; border-radius: 8px; padding: 14px; margin-bottom: 18px;">
+                    <h2 style="font-size: 16px; font-weight: bold; color: #000666; margin: 0 0 8px 0;">
                         ${resourceTitle}
-                    </h3>
+                    </h2>
                     ${description ? `<p style="font-size: 14px; color: #454652; line-height: 1.6; margin: 0 0 12px 0;">${description}</p>` : ''}
                     <div style="font-size: 13px; color: #767683;">
-                        <span>🏷 <strong>Category:</strong> ${categoryText}</span> &bull;
-                        <span>📄 <strong>Format:</strong> ${typeText}</span>
+                        <span><strong>Category:</strong> ${categoryText}</span> &bull;
+                        <span><strong>Format:</strong> ${typeText}</span>
                     </div>
                 </div>
 
@@ -1854,21 +1825,17 @@ export const sendNewResourceNotificationEmail = async (params: {
                         View Resource Center &rarr;
                     </a>
                 </div>
-
-                <p style="font-size: 13px; color: #767683; line-height: 1.6; text-align: center; margin: 24px 0 0 0;">
-                    Accessing program resources regularly enhances your overall learning experience.
-                </p>
             </div>
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
     </div>`;
 
-    await send(to, `New Resource Uploaded: ${resourceTitle} — IFIP`, html, EMAIL_SENDERS.ACADEMIC);
+    await send(to, `Resource added: ${resourceTitle} — IFIP`, html, EMAIL_SENDERS.ACADEMIC);
 };
 
 /**
@@ -1892,7 +1859,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
     const statusConfig: Record<string, { label: string; badgeLabel: string; bg: string; color: string; border: string; heading: string; subject: string; bodyParagraph: string; decisionLine: string }> = {
         approved: {
             label: 'Approved & Accepted',
-            badgeLabel: '✅ Approved',
+            badgeLabel: ' Approved',
             bg: '#ECFDF5',
             color: '#065F46',
             border: '#10B981',
@@ -1903,7 +1870,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
         },
         needs_resubmission: {
             label: 'Revision Requested',
-            badgeLabel: '📝 Revision Requested',
+            badgeLabel: ' Revision Requested',
             bg: '#FFFBEB',
             color: '#92400E',
             border: '#F59E0B',
@@ -1914,7 +1881,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
         },
         rejected: {
             label: 'Feedback Provided',
-            badgeLabel: '📋 Feedback Available',
+            badgeLabel: ' Feedback Available',
             bg: '#F8FAFC',
             color: '#334155',
             border: '#94A3B8',
@@ -1925,7 +1892,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
         },
         pending_review: {
             label: 'Under Review',
-            badgeLabel: '🔄 Under Review',
+            badgeLabel: ' Under Review',
             bg: '#F0F9FF',
             color: '#075985',
             border: '#0EA5E9',
@@ -1942,9 +1909,9 @@ export const sendModuleTaskReviewedEmail = async (params: {
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
             
             <div style="${contentContainerStyle}">
@@ -2015,7 +1982,7 @@ export const sendModuleTaskReviewedEmail = async (params: {
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
@@ -2045,15 +2012,15 @@ export const sendModuleTaskReminderEmail = async (params: {
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
 
             <div style="${contentContainerStyle}">
                 <div style="text-align: center; margin-bottom: 20px;">
                     <span style="display: inline-block; background-color: #F0F9FF; color: #075985; border: 1px solid #0EA5E9; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        📋 Friendly Reminder
+                         Friendly Reminder
                     </span>
                 </div>
 
@@ -2098,7 +2065,7 @@ export const sendModuleTaskReminderEmail = async (params: {
 
             <!-- Footer -->
             <div style="background-color: #FDFBF7; padding: 24px; text-align: center; border-top: 1px solid #E7E2D8;">
-                <h3 style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</h3>
+                <p style="font-family: Georgia, serif; font-size: 14px; font-weight: bold; color: #000666; margin: 0 0 4px 0;">Islamic Finance Internship Program</p>
                 <p style="font-size: 11px; color: #767683; margin: 0;">&copy; 2026 Islamic Finance Internship Program. All rights reserved.</p>
             </div>
         </div>
@@ -2124,12 +2091,12 @@ export const sendAdminJobOpeningCreatedEmail = async (
 ) => {
     const adminUrl = `${env.CLIENT_URL}/admin/job-openings`;
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">New Job Opening Pending Review</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 20px 0;">
                     A partner organisation has submitted a new job opening that requires administrative verification before being published to participants.
                 </p>
@@ -2172,12 +2139,12 @@ export const sendPartnerJobOpeningOpenedEmail = async (
         ? `<p style="font-size: 11px; color: #94a3b8; margin: 8px 0 0 0;"><a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">Stop receiving these emails</a></p>`
         : '';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">Job Opening Approved</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2219,12 +2186,12 @@ export const sendPartnerJobOpeningRejectedEmail = async (
         ? `<p style="font-size: 11px; color: #94a3b8; margin: 8px 0 0 0;"><a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">Stop receiving these emails</a></p>`
         : '';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">Job Opening Review Update</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2293,12 +2260,12 @@ export const sendParticipantJobOpeningAnnouncedEmail = async (
     const dashboardUrl = `${env.CLIENT_URL}/dashboard/job-openings`;
     const nameStr = recipientName ? recipientName.trim() : 'Participant';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">New Job Opening Announced</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2343,12 +2310,12 @@ export const sendPartnerNewJobApplicationAlertEmail = async (
     const portalUrl = `${env.CLIENT_URL}/partner-portal/job-openings`;
     const nameStr = contactPerson ? contactPerson.trim() : 'Partner';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">New Application Received</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2385,12 +2352,12 @@ export const sendJobApplicationSubmittedEmail = async (
     const dashboardUrl = `${env.CLIENT_URL}/dashboard/job-openings`;
     const nameStr = applicantName ? applicantName.trim() : 'Participant';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">Application Submitted</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2445,12 +2412,12 @@ export const sendJobApplicationInterviewScheduledEmail = async (
         : '';
 
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">${headerTitle}</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2506,12 +2473,12 @@ export const sendAdminJobApplicationInterviewScheduledAlert = async (
         : `<strong>${orgName}</strong> has scheduled an interview with applicant <strong>${candidateName}</strong> for <strong>${jobTitle}</strong>.`;
 
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">${headerTitle}</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     ${introText}
                 </p>
@@ -2559,12 +2526,12 @@ export const sendInterviewReminderToCandidate = async (
     const dashboardUrl = `${env.CLIENT_URL}/dashboard`;
     const nameStr = candidateName ? candidateName.trim() : 'Participant';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">Interview Reminder</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2618,12 +2585,12 @@ export const sendInterviewReminderToPartner = async (
     const portalUrl = `${env.CLIENT_URL}/partner-portal`;
     const nameStr = partnerContactName ? partnerContactName.trim() : 'Partner';
     const html = `
-    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 40px 10px; margin: 0;">
-        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
+    <div style="font-family: Arial, sans-serif; background-color: #F8F9FA; padding: 12px 6px; margin: 0;">
+        <div style="width: 100%; max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #E7E2D8;">
             <div style="background-color: #000666; padding: 28px 24px; text-align: center;">
                 <h1 style="color: #ffffff; font-family: Georgia, serif; font-size: 20px; margin: 0;">Interview Reminder</h1>
             </div>
-            <div style="padding: 32px 24px; color: #1E293B;">
+            <div style="padding: 20px 16px; color: #1E293B;">
                 <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
                     Dear <strong>${nameStr}</strong>,
                 </p>
@@ -2680,9 +2647,9 @@ export const sendJobOpeningClosedEmail = async (
     <div style="${wrapperStyle}">
         <div style="${cardStyle}">
             <!-- Header Logo -->
-            <div style="padding: 40px 32px 0 32px; text-align: center;">
-                <img src="${LOGO_HEADER_URL}" style="height: 64px; max-height: 64px; width: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
-                <div style="width: 80px; height: 4px; background-color: #000666; margin: 24px auto 0 auto; border-radius: 2px;"></div>
+            <div style="padding: 20px 18px 0; text-align: center;">
+                <img src="${LOGO_HEADER_URL}" style="width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto;" alt="IFIP Logo">
+                <div style="width: 80px; height: 4px; background-color: #000666; margin: 12px auto 0 auto; border-radius: 2px;"></div>
             </div>
 
             <div style="${contentContainerStyle}">
@@ -2708,7 +2675,6 @@ export const sendJobOpeningClosedEmail = async (
                 <div style="background-color: #FDFBF7; border: 1px solid #E7E2D8; border-left: 4px solid #94A3B8; border-radius: 6px; padding: 20px; margin-bottom: 24px;">
                     <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                            <td style="vertical-align: top; width: 32px; font-size: 20px;">📋</td>
                             <td style="vertical-align: top;">
                                 <h3 style="font-size: 13px; font-weight: bold; color: #1E293B; margin: 0 0 6px 0;">Position Now Filled</h3>
                                 <p style="font-size: 14px; color: #454652; line-height: 1.6; margin: 0;">
@@ -2796,10 +2762,10 @@ export const sendInterviewReminderDigestToPartner = async (
                 ${iv.roleTitle}
             </td>
             <td style="padding: 12px 14px; font-size: 13px; color: #475569; border-bottom: 1px solid #e2e8f0;">
-                📅 ${iv.formattedDate}<br>
-                <span style="font-size: 11px; color: #64748b;">💻 ${iv.format}</span>
+                 ${iv.formattedDate}<br>
+                <span style="font-size: 11px; color: #64748b;"> ${iv.format}</span>
                 ${iv.interviewLink ? `<br><a href="${iv.interviewLink}" style="font-size: 11px; color: #0284c7; text-decoration: underline;">Join Link</a>` : ''}
-                ${iv.interviewLocation ? `<br><span style="font-size: 11px; color: #64748b;">📍 ${iv.interviewLocation}</span>` : ''}
+                ${iv.interviewLocation ? `<br><span style="font-size: 11px; color: #64748b;"> ${iv.interviewLocation}</span>` : ''}
             </td>
             <td style="padding: 12px 14px; font-size: 12px; border-bottom: 1px solid #e2e8f0; text-align: center;">
                 <span style="display: inline-block; background-color: ${isUrgent ? '#FEF3C7' : '#EFF6FF'}; color: ${isUrgent ? '#92400E' : '#1D4ED8'}; padding: 3px 10px; border-radius: 12px; font-weight: 600; white-space: nowrap;">
@@ -2817,7 +2783,7 @@ export const sendInterviewReminderDigestToPartner = async (
             <div style="${partnerContentStyle}">
                 <div style="text-align: center; margin-bottom: 20px;">
                     <span style="display: inline-block; background-color: ${isUrgent ? '#FEF3C7' : '#EFF6FF'}; color: ${isUrgent ? '#92400E' : '#1D4ED8'}; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        ${isUrgent ? '⚡ Interviews Starting Soon' : '📅 Upcoming Interview Schedule'}
+                        ${isUrgent ? ' Interviews Starting Soon' : ' Upcoming Interview Schedule'}
                     </span>
                 </div>
 
@@ -2915,7 +2881,7 @@ export const sendPartnerJobApplicationDigestEmail = async (
             <div style="${partnerContentStyle}">
                 <div style="text-align: center; margin-bottom: 20px;">
                     <span style="display: inline-block; background-color: #ecfdf5; color: #065f46; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; padding: 6px 16px; border-radius: 20px;">
-                        📥 New Applications Received
+                         New Applications Received
                     </span>
                 </div>
 

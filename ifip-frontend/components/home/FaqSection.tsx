@@ -37,6 +37,26 @@ const faqs = [
   {
     q: "Is it compulsory to complete the IFIP preparatory program before being considered for internship placement?",
     a: "Yes. Internship placement through IFIP is exclusively available to participants who complete the preparatory program. This enables us to assess each participant's professional readiness, industry skills, workplace ethics, and performance through our simulations and assessments. It also ensures that the talents we recommend to partner organizations meet the standard of quality, competence, and professionalism expected by the industry."
+  },
+  {
+    q: "Will I receive a professional certificate after completing the program?",
+    a: "Yes. Participants who successfully complete the program requirements and pass the final assessment will receive the Islamic Finance Workplace Readiness Certificate."
+  },
+  {
+    q: "How is the final assessment conducted?",
+    a: "The final assessment evaluates participants' understanding of the knowledge and practical skills acquired during the program. It is conducted through a standardized third-party assessment platform."
+  },
+  {
+    q: "Is there an additional fee for obtaining the certificate?",
+    a: "No. The assessment and certification are covered by the program fee. No additional payment is required."
+  },
+  {
+    q: "Are live sessions compulsory?",
+    a: "Live sessions are encouraged to provide participants with opportunities for direct interaction and engagement with facilitators. Recordings are available for those who cannot attend."
+  },
+  {
+    q: "Will I receive a certificate if I do not pass the final assessment?",
+    a: "No. Only participants who pass the final assessment qualify for the certificate. Participants who do not pass may reapply to take the assessment at an additional fee."
   }
 ];
 
