@@ -97,7 +97,7 @@ type WaitlistSubmission =
   | { status: "idle" | "submitting" | "joined" | "already_joined" | "failed" }
   | { status: "invalid"; message: string };
 
-type ResumeStatus = "restoring" | "idle" | "invalid_link" | "stale_session" | "retry";
+type ResumeStatus = "restoring" | "idle" | "invalid_link" | "stale_session" | "retry" | "previous_cohort";
 type VerificationRequest = "idle" | "sending" | "resending" | "verifying";
 
 const otherInterest = "Other (Specify)";
@@ -498,6 +498,7 @@ export default function ApplyPage() {
 
   // Resume/session restoration states
   const [resumeStatus, setResumeStatus] = useState<ResumeStatus>("restoring");
+  const [currentCohortName, setCurrentCohortName] = useState("");
   const resumeToken = useRef<string | undefined>(undefined);
   const resumeRequest = useRef(false);
   const mounted = useRef(false);
@@ -516,6 +517,7 @@ export default function ApplyPage() {
   const firstInvalidField = useRef("");
   const focusEntryEmail = useRef(false);
   const [verificationNotice, setVerificationNotice] = useState("");
+  const [requestReference, setRequestReference] = useState("");
   const [registeredEmail, setRegisteredEmail] = useState(false);
 
   // Step 1 State
@@ -926,6 +928,13 @@ export default function ApplyPage() {
       const result = linkToken ? await resumeApplication(linkToken) : null;
       const applicant = result ? result.applicant : await getApplicantProfile();
       if (!mounted.current) return;
+      const context = result?.registrationContext ?? applicant.registrationContext;
+      if (context?.previousCohort && !paymentReturn.current && !paymentRetry.current) {
+        setEmail(applicant.email);
+        setCurrentCohortName(context.currentCohortName);
+        setResumeStatus("previous_cohort");
+        return;
+      }
       const sessionToken = result?.sessionToken ?? localStorage.getItem("applicantToken");
       if (!applicant || !sessionToken) throw new Error("Missing applicant session");
       if (result) localStorage.setItem("applicantToken", sessionToken);
@@ -1019,6 +1028,20 @@ export default function ApplyPage() {
     }
   };
 
+  const startCurrentApplication = () => {
+    localStorage.removeItem("applicantToken");
+    setToken("");
+    resumeToken.current = undefined;
+    setStep(1);
+    setOtpSent(false);
+    setCodeDeliveryUncertain(false);
+    setErrorMsg("");
+    setVerificationNotice("");
+    setResumeStatus("idle");
+    focusEntryEmail.current = true;
+    router.replace("/apply");
+  };
+
 
   // Step 1: Send OTP code to email
   const handleSendCode = async () => {
@@ -1027,6 +1050,7 @@ export default function ApplyPage() {
     setErrorMsg("");
     setRegisteredEmail(false);
     setVerificationNotice("");
+    setRequestReference("");
     const cleanEmail = email.trim().toLowerCase();
     const validation = step1EmailSchema.safeParse({ email: cleanEmail });
     if (!validation.success) {
@@ -1049,6 +1073,9 @@ export default function ApplyPage() {
       setVerificationNotice(otpSent ? "New code sent. Use the latest email." : "Verification code sent.");
     } catch (err) {
       if (!mounted.current) return;
+      if (err instanceof Error && "requestId" in err && typeof err.requestId === "string") {
+        setRequestReference(err.requestId);
+      }
       if (err instanceof Error && "apiCode" in err && err.apiCode === "COHORT_FULL") {
         setOtpSent(false);
         setRecoverExistingApplication(false);
@@ -1062,6 +1089,10 @@ export default function ApplyPage() {
       } else if (err instanceof Error && "apiCode" in err && err.apiCode === "REGISTRATION_PAUSED") {
         setErrorMsg(err.message);
       } else {
+        if (err instanceof Error && "status" in err && err.status === 429) {
+          const seconds = "retryAfter" in err && typeof err.retryAfter === "number" ? err.retryAfter : 900;
+          setResendCooldown(Math.max(1, seconds));
+        }
         if (err instanceof Error && "isNetworkError" in err && err.isNetworkError) {
           setEmail(cleanEmail);
           setOtpSent(true);
@@ -1171,7 +1202,7 @@ export default function ApplyPage() {
   };
 
   useEffect(() => {
-    if (resumeStatus === "retry" || resumeStatus === "invalid_link" || resumeStatus === "stale_session") {
+    if (resumeStatus === "retry" || resumeStatus === "invalid_link" || resumeStatus === "stale_session" || resumeStatus === "previous_cohort") {
       resumeHeading.current?.focus();
     }
     if (resumeStatus === "idle" && focusEntryEmail.current) {
@@ -1556,6 +1587,13 @@ export default function ApplyPage() {
                   <h1 id="resume-heading" className={entryHeading}>Resuming your application</h1>
                   <p className={entryCopy}>Looking up your saved progress…</p>
                 </div>
+              ) : resumeStatus === "previous_cohort" ? (
+                <>
+                  <h1 id="resume-heading" ref={resumeHeading} tabIndex={-1} className={entryHeading}>Start your current application</h1>
+                  <p className={entryCopy}>This saved application belongs to an earlier cohort. Verify your email to continue with {currentCohortName}. Your previous draft will be kept.</p>
+                  <button type="button" className={entryAction} onClick={startCurrentApplication}>Verify email for current cohort</button>
+                  <a href="mailto:ifip.program@gmail.com" className={formSecondaryAction}>Email IFIP support</a>
+                </>
               ) : (
                 <>
                   <h1 id="resume-heading" ref={resumeHeading} tabIndex={-1} className={entryHeading}>
@@ -1687,6 +1725,7 @@ export default function ApplyPage() {
                 {errorMsg && (
                   <div role="alert" className="mb-4 rounded-lg border border-error bg-error-container px-4 py-3 text-sm text-on-error-container">
                     <p>{errorMsg}</p>
+                    {requestReference && <p className="mt-2 break-all">Support reference: {requestReference}</p>}
                     {codeDeliveryUncertain && <a href="mailto:ifip.program@gmail.com?subject=IFIP%20verification%20code%20help" className={`mt-2 inline-flex min-h-11 items-center font-semibold text-secondary hover:text-primary ${entryFocus}`}>Email IFIP support</a>}
                     {registeredEmail && <Link href="/login" className={`mt-2 inline-flex min-h-11 items-center font-semibold text-secondary hover:text-primary ${entryFocus}`}>Sign in</Link>}
                   </div>
@@ -1749,7 +1788,7 @@ export default function ApplyPage() {
                         className={`${entryInput} font-mono tracking-[0.2em] ${errors.otp ? "border-error" : "border-[#7185a0]"}`}
                       />
                       {errors.otp && <p id="apply-otp-error" role="alert" className="text-sm text-error">{errors.otp}</p>}
-                      <p id="otp-hint" className="text-sm text-[#43536e]">Use the six-digit code from your latest email. If it expired, request a new one.</p>
+                      <p id="otp-hint" className="text-sm text-[#43536e]">Enter a recent six-digit code. If it expired, request a new one.</p>
                     </div>
                     <button type="submit" aria-disabled={verificationRequest !== "idle"} className={entryAction}>
                       {verificationRequest === "verifying" ? "Verifying…" : "Verify email"}

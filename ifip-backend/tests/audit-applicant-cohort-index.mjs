@@ -13,6 +13,8 @@ try {
   ]).toArray();
   const indexes = await collection.indexes();
   const target = indexes.find(index => index.key?.email === 1 && index.key?.cohortId === 1);
+  const legacyUniqueEmail = indexes.some(index => index.unique === true &&
+    Object.keys(index.key ?? {}).length === 1 && index.key?.email === 1);
   console.log(JSON.stringify({
     database: mongoose.connection.name,
     applicantCount: await collection.countDocuments(),
@@ -20,6 +22,7 @@ try {
     indexPresent: Boolean(target),
     indexUnique: target?.unique === true,
     indexPartial: Boolean(target?.partialFilterExpression),
+    legacyUniqueEmail,
   }));
 } finally {
   await mongoose.disconnect();

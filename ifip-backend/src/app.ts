@@ -27,7 +27,7 @@ import placementOpportunityRoutes from './routes/placementOpportunityRoutes.js';
 import contentVersionRoutes from './routes/contentVersionRoutes.js';
 import resourceRoutes from './routes/resourceRoutes.js';
 import jobOpeningRoutes from './routes/jobOpeningRoutes.js';
-import { otpEmailLimiter } from './middleware/otpEmailLimiter.js';
+import { otpEmailLimiter, otpVerifyEmailLimiter } from './middleware/otpEmailLimiter.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { handleOutboxWebhook } from './controllers/outboxWebhookController.js';
 
@@ -136,7 +136,7 @@ app.use(
             }));
         },
         credentials: true,
-        exposedHeaders: ['X-Request-Id'],
+        exposedHeaders: ['X-Request-Id', 'Retry-After'],
     })
 );
 
@@ -162,6 +162,9 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
 const paymentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 app.use('/api/v1/applicants/start', otpIpLimiter, otpEmailLimiter);
+app.use('/api/v1/applicants/verify-otp',
+    rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: { message: 'Too many code attempts. Please wait before trying again.' } }),
+    otpVerifyEmailLimiter);
 app.use('/api/v1/applicants', applicantRoutes);
 app.use('/api/v1/marketing', marketingRoutes);
 app.use('/api/v1/uploads', uploadRoutes);

@@ -32,6 +32,7 @@ export interface DeclarationInfo {
 }
 
 export interface Applicant {
+  registrationContext?: { previousCohort: boolean; currentCohortName: string };
   transferHoldUntil?: string;
   id: string;
   _id: string;
@@ -71,6 +72,7 @@ export interface VerifyOtpResponse {
 export interface ResumeResponse {
   sessionToken: string;
   applicant: Applicant;
+  registrationContext?: Applicant["registrationContext"];
 }
 
 export interface User {

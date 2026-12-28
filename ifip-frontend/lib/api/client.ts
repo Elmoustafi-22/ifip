@@ -79,7 +79,11 @@ apiClient.interceptors.response.use(
 
     const customError = new Error(errorMessage);
     (customError as any).isNetworkError = isNetworkError;
-    Object.assign(customError, { isTimeout: isNetworkError && requestFailure(error.code).isTimeout, requestId: error.response?.headers?.["x-request-id"] });
+    Object.assign(customError, {
+      isTimeout: isNetworkError && requestFailure(error.code).isTimeout,
+      requestId: error.response?.headers?.["x-request-id"],
+      retryAfter: Number(error.response?.headers?.["retry-after"]) || undefined,
+    });
     (customError as any).status = error.response?.status;
     (customError as any).code = error.code;
     (customError as any).apiCode = error.response?.data?.code;

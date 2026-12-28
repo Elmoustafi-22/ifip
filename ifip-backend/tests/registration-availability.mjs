@@ -42,13 +42,14 @@ Applicant.countDocuments = filter => {
   return query(reserved);
 };
 User.findOne = async () => existingUser ? { email: 'applicant@example.invalid' } : null;
-Applicant.findOne = async filter => {
+Applicant.findOne = filter => {
   assert.equal(filter.email, 'applicant@example.invalid');
-  return existingApplicant ? { email: filter.email, currentStep: 3 } : null;
+  const result = existingApplicant ? { email: filter.email, currentStep: 3 } : null;
+  return { sort: async () => result, then: (resolve, reject) => Promise.resolve(result).then(resolve, reject) };
 };
 RegistrationNotice.findOne = async () => paused ? { message: 'Applications are temporarily paused.', expiresAt: new Date(Date.now() + 60000) } : null;
 AuditLog.create = async () => ({});
-redisClient.set = async () => { if (redisFailure) throw new Error('Fixture Redis failure'); otpWrites++; };
+redisClient.eval = async () => { if (redisFailure) throw new Error('Fixture Redis failure'); otpWrites++; return 1; };
 notificationEmitter.removeAllListeners('otp.requested');
 notificationEmitter.on('otp.requested', ({ completed }) => { emails++; completed(emailFailure ? new Error('Fixture email failure') : undefined); });
 async function call(handler) {

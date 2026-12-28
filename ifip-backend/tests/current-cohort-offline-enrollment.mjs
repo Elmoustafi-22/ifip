@@ -73,6 +73,7 @@ try {
   const source = await Applicant.create({ ...completeProfile, cohortId: oldCohort._id });
 
   const automaticSource = await Applicant.create({ ...completeProfile, email: 'automatic@example.invalid', cohortId: oldCohort._id });
+  redisClient.zScore = async () => null;
   redisClient.get = async () => crypto.createHash('sha256').update('123456').digest('hex');
   redisClient.del = async () => 1;
   const verified = await call(verifyApplicantOtp, { body: { email: automaticSource.email, otp: '123456' } });

@@ -1,5 +1,11 @@
 # IFIP modernization progress
 
+## Applicant email verification and returning applicants review
+
+- Source review only. The screenshot text maps to the frontend Axios no-response branch. It does not establish whether the start request reached the API or whether mail was sent. An old resume link exchanges its token for the original applicant draft; a fresh OTP selects the active cohort and creates or reuses its draft.
+- Review risks include stale browser applicant sessions, token rotation, legacy database indexes, active cohort selection, Redis availability, provider delivery and start-request rate limits. Production logs, provider delivery events, deployment versions and actual MongoDB indexes remain unverified.
+- `node --import tsx tests/registration-availability.mjs` from `ifip-backend` could not run because the local `tsx` package was unavailable. No live email, database mutation or source change was made. Existing isolated verification evidence is recorded under returning unfinished applicants.
+
 ## Account error messages, 12 December 2026
 
 - The screenshot's exact text came from the Axios no-response path, not an HTTP rejection or classified timeout. Source cannot establish whether the backend received or completed that particular request. Backend password setup saves before returning auth tokens, so sign-in is the safe check after an uncertain response.

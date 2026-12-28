@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
 import mongoose, { Types } from 'mongoose';
 import { Applicant } from '../models/Applicants.js';
-import { generateOtp, verifyOtp } from '../services/otpServices.js';
+import { generateOtp } from '../services/otpServices.js';
+import { storeApplicantOtp, hasApplicantOtp, clearApplicantOtp } from '../services/applicantOtpStore.js';
 import { generateResumeToken, hashToken } from '../services/tokenService.js';
 import { notificationEmitter } from '../services/notificationBroadcast.js';
 import { signApplicantSessionToken, signSetPasswordToken } from '../utils/jwt.js';
-import { redisClient } from '../services/redisService.js';
 import { User } from '../models/User.js';
 import { Application } from '../models/Application.js';
 import { Payment } from '../models/Payments.js';
@@ -138,11 +138,10 @@ export const startApplication = async (req: Request, res: Response) => {
 
     const { code, hash } = generateOtp();
     const otpExpiryMinutes = Number(env.OTP_EXPIRY_MINUTES || 10);
-    const otpKey = `pending_otp:${email}`;
 
     // Store OTP hash in Redis — if this fails, we must NOT tell the user the code was sent
     try {
-        await redisClient.set(otpKey, hash, { EX: otpExpiryMinutes * 60 });
+        await storeApplicantOtp(email, hash, otpExpiryMinutes * 60);
         console.info(JSON.stringify({ event: 'otp_redis_stored', requestId, email, expiresInSeconds: otpExpiryMinutes * 60 }));
     } catch (redisErr: any) {
         console.error(JSON.stringify({ event: 'otp_redis_store_failed', requestId, email, reason: redisErr?.message ?? String(redisErr) }));
@@ -198,15 +197,13 @@ export const verifyApplicantOtp = async (req: Request, res: Response) => {
     const email = rawEmail.trim().toLowerCase();
     const { otp, marketingConsent = false } = req.body;
 
-    const otpKey = `pending_otp:${email}`;
-    const cachedHash = await redisClient.get(otpKey);
-
-    if (!cachedHash) {
+    const otpStatus = await hasApplicantOtp(email, otp);
+    if (otpStatus === 'expired') {
         res.status(400).json({ message: 'No verification pending or code expired. Please request a new one.' });
         return;
     }
 
-    if (!verifyOtp(otp, cachedHash)) {
+    if (otpStatus !== 'valid') {
         res.status(400).json({ message: 'Incorrect verification code.' });
         return;
     }
@@ -287,7 +284,7 @@ export const verifyApplicantOtp = async (req: Request, res: Response) => {
     await applicant.save();
 
     // Clean up OTP key in Redis
-    await redisClient.del(otpKey);
+    await clearApplicantOtp(email);
 
     notificationEmitter.emit('applicant.resume', { email, token: resumeTokenRaw, isPaid: applicant.isPaid });
 
@@ -311,6 +308,13 @@ export const verifyApplicantOtp = async (req: Request, res: Response) => {
     res.json({ sessionToken, applicant });
 };
 
+async function registrationContext(applicant: { cohortId?: Types.ObjectId; isPaid?: boolean; transferHoldUntil?: Date }) {
+    if (applicant.isPaid || applicant.transferHoldUntil) return undefined;
+    const active = await getActiveRegistrationCohort();
+    if (!active || String(applicant.cohortId ?? '') === String(active._id)) return undefined;
+    return { previousCohort: true, currentCohortName: active.name };
+}
+
 export const resumeApplication = async (req: Request, res: Response) => {
     const { token } = req.body;
     const tokenHash = hashToken(token);
@@ -325,7 +329,7 @@ export const resumeApplication = async (req: Request, res: Response) => {
     await applicant.save();
 
     const sessionToken = signApplicantSessionToken(applicant.id);
-    res.json({ sessionToken, applicant });
+    res.json({ sessionToken, applicant, registrationContext: await registrationContext(applicant) });
 };
 
 export const getMyApplicant = async (req: Request, res: Response) => {
@@ -334,7 +338,7 @@ export const getMyApplicant = async (req: Request, res: Response) => {
         res.status(404).json({ message: 'Session expired — please resume via your email link.' });
         return;
     }
-    res.json(applicant);
+    res.json({ ...applicant.toObject(), registrationContext: await registrationContext(applicant) });
 };
 
 export const updateMyApplicant = async (req: Request, res: Response) => {
