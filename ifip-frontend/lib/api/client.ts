@@ -11,7 +11,10 @@ declare module "axios" {
   }
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
+const API_BASE_URL =
+  typeof window !== "undefined"
+    ? "/api/v1"
+    : process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Applicant session client
@@ -20,7 +23,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/a
 // ─────────────────────────────────────────────────────────────────────────────
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 30000,
   headers: { "Content-Type": "application/json" },
   withCredentials: true,   // forward cookies (refreshToken) on every request
 });
@@ -102,7 +105,7 @@ export default apiClient;
 // ─────────────────────────────────────────────────────────────────────────────
 export const authClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 30000,
   headers: { "Content-Type": "application/json" },
   withCredentials: true,   // needed so the httpOnly refreshToken cookie is sent
 });
@@ -139,7 +142,7 @@ async function renewSession(accessToken: string) {
 
     try {
       const { data } = await axios.post<AuthResponse>(`${API_BASE_URL}/auth/refresh`, { refreshToken }, {
-        timeout: 15000,
+        timeout: 30000,
         withCredentials: true,
       });
       if (getAccessToken() !== accessToken) return;
