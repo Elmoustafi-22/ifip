@@ -141,3 +141,7 @@ Requested email styling and sender branding are implemented locally. See [verifi
 ## Homepage FAQ review additions
 
 - Implemented locally from the supplied review. See [verification](PROGRESS.md#homepage-faq-review-additions).
+
+## Cohort date and time controls
+
+- Admin cohort create/edit now accepts dates and times for registration and training. Local checks and visual verification gaps are recorded in PROGRESS.md.

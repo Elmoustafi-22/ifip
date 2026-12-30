@@ -781,3 +781,8 @@ Docker setup started the isolated services. Two seed runs succeeded. `npm run ve
 
 - Added the five questions from IFIP Website Review covering certification, assessment, fees and live sessions. Existing FAQ entries and accordion behavior are unchanged.
 - From ifip-frontend, scoped ESLint for components/home/FaqSection.tsx and TypeScript with tsconfig.build.json passed. Rendered browser review was not run.
+
+## Cohort date and time controls
+
+- Updated Admin cohort create/edit controls for registration and training to use native date-time inputs. Times use the device’s local time zone. Unchanged timestamps retain their original precision.
+- Frontend TypeScript build configuration check and git diff --check passed. Browser and live save verification were not run.

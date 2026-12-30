@@ -45,6 +45,21 @@ import {
   TaskRewardSummaryRow
 } from "@/lib/api/services";
 
+// Native date-time inputs use the browser's local time zone.
+function cohortLocalDateTime(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+function cohortDateISOString(value: string, original?: string | null): string {
+  // Keep seconds and milliseconds when an existing field was left unchanged.
+  if (original && cohortLocalDateTime(original) === value) return original;
+  return new Date(value).toISOString();
+}
+
 export default function AdminDashboardPage() {
   const { selectedCohortId, setSelectedCohortId, cohorts, upsertCohort, adminRole } = useContext(AdminCohortContext);
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -230,10 +245,10 @@ export default function AdminDashboardPage() {
     setCohortError("");
     setEditingCohortItem(cohort);
     setNewCohortName(cohort.name);
-    setNewCohortStart(cohort.startDate ? cohort.startDate.split("T")[0] : "");
-    setNewCohortEnd(cohort.endDate ? cohort.endDate.split("T")[0] : "");
-    setNewCohortRegStart(cohort.registrationStartDate ? cohort.registrationStartDate.split("T")[0] : "");
-    setNewCohortRegEnd(cohort.registrationEndDate ? cohort.registrationEndDate.split("T")[0] : "");
+    setNewCohortStart(cohortLocalDateTime(cohort.startDate));
+    setNewCohortEnd(cohortLocalDateTime(cohort.endDate));
+    setNewCohortRegStart(cohortLocalDateTime(cohort.registrationStartDate));
+    setNewCohortRegEnd(cohortLocalDateTime(cohort.registrationEndDate));
     setNewCohortCap(cohort.cohortCap || 100);
     setNewCohortTotalWeeks(cohort.totalWeeks || 4);
     setNewCohortStatus(cohort.status);
@@ -250,10 +265,10 @@ export default function AdminDashboardPage() {
     try {
       const payload = {
         name: newCohortName,
-        startDate: newCohortStart ? new Date(newCohortStart).toISOString() : null,
-        endDate: newCohortEnd ? new Date(newCohortEnd).toISOString() : null,
-        registrationStartDate: new Date(newCohortRegStart).toISOString(),
-        registrationEndDate: new Date(newCohortRegEnd).toISOString(),
+        startDate: newCohortStart ? cohortDateISOString(newCohortStart, editingCohortItem?.startDate) : null,
+        endDate: newCohortEnd ? cohortDateISOString(newCohortEnd, editingCohortItem?.endDate) : null,
+        registrationStartDate: cohortDateISOString(newCohortRegStart, editingCohortItem?.registrationStartDate),
+        registrationEndDate: cohortDateISOString(newCohortRegEnd, editingCohortItem?.registrationEndDate),
         cohortCap: Number(newCohortCap),
         totalWeeks: Number(newCohortTotalWeeks),
         status: newCohortStatus,
@@ -1078,7 +1093,7 @@ export default function AdminDashboardPage() {
         <dialog ref={cohortDialog} aria-labelledby="cohort-dialog-title" onCancel={event => {
           event.preventDefault();
           if (!creatingCohort) setModalOpen(false);
-        }} className="fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none overflow-hidden rounded-t-2xl bg-white shadow-xl backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:max-w-md sm:rounded-2xl">
+        }} className="fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none overflow-hidden rounded-t-2xl bg-white shadow-xl backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:max-w-xl sm:rounded-2xl">
           <div className="flex max-h-[90dvh] flex-col overflow-hidden">
             <div className="bg-[#000666] text-white py-4 px-6 flex items-center justify-between shrink-0">
               <h3 id="cohort-dialog-title" className="font-bold text-base flex items-center gap-1.5">
@@ -1111,17 +1126,17 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="registration-opens" className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mb-2 block">
                     Registration Starts
                   </label>
                   <input 
-                    type="date"
+                    type="datetime-local"
                     id="registration-opens"
                     value={newCohortRegStart}
                     onChange={(e) => setNewCohortRegStart(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
+                    className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
                     required
                   />
                 </div>
@@ -1130,27 +1145,27 @@ export default function AdminDashboardPage() {
                     Registration Ends
                   </label>
                   <input 
-                    type="date"
+                    type="datetime-local"
                     id="registration-closes"
                     value={newCohortRegEnd}
                     onChange={(e) => setNewCohortRegEnd(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
+                    className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
                     required
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="programme-start" className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mb-2 block">
                     Training starts (optional)
                   </label>
                   <input 
-                    type="date"
+                    type="datetime-local"
                     id="programme-start"
                     value={newCohortStart}
                     onChange={(e) => setNewCohortStart(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
+                    className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
                   />
                 </div>
                 <div>
@@ -1158,16 +1173,16 @@ export default function AdminDashboardPage() {
                     Training ends (optional)
                   </label>
                   <input 
-                    type="date"
+                    type="datetime-local"
                     id="programme-end"
                     value={newCohortEnd}
                     onChange={(e) => setNewCohortEnd(e.target.value)}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
+                    className="w-full min-w-0 px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00B0FF] bg-white"
                   />
                 </div>
               </div>
 
-              <p className="text-xs text-slate-600">You can add training dates later in Edit cohort.</p>
+              <p className="text-xs text-slate-600">Times use your device’s local time zone. You can add training dates later in Edit cohort.</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label htmlFor="programme-duration" className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mb-2 block">
