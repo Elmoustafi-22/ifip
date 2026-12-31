@@ -125,6 +125,7 @@ import {
     togglePublishSession,
     bulkPublishWeek,
 } from '../controllers/programmeSessionController.js';
+import { previewSessionInvitations, getSessionInvitations, retrySessionInvitations, sendSessionNotice } from '../controllers/sessionInvitationController.js';
 import {
     getAllModuleTaskSubmissions,
     reviewModuleTaskSubmission,
@@ -276,6 +277,10 @@ router.delete('/modules/:id', deleteModule);
 // ─── Programme Schedule / Timetable Operations ─────────────────────────
 router.get('/schedule', getAdminSessions);
 router.post('/schedule', createAdminSession);
+router.post('/schedule/invitations/preview', previewSessionInvitations);
+router.get('/schedule/:id/invitations', getSessionInvitations);
+router.post('/schedule/:id/invitations/retry', retrySessionInvitations);
+router.post('/schedule/:id/invitations/notice', sendSessionNotice);
 router.patch('/schedule/bulk-publish', bulkPublishWeek);
 router.patch('/schedule/:id', updateAdminSession);
 router.patch('/schedule/:id/publish', togglePublishSession);

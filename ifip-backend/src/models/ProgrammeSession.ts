@@ -12,6 +12,7 @@ export type MeetingPlatform = 'zoom' | 'google_meet' | 'teams' | 'other';
 
 export interface IProgrammeSession extends Document {
     cohortId?: Types.ObjectId;
+    invitedCohortIds: Types.ObjectId[];
     weekNumber: number;
     sessionDate: Date;
     title: string;
@@ -31,6 +32,7 @@ export interface IProgrammeSession extends Document {
 const programmeSessionSchema = new Schema<IProgrammeSession>(
     {
         cohortId: { type: Schema.Types.ObjectId, ref: 'Cohort' },
+        invitedCohortIds: [{ type: Schema.Types.ObjectId, ref: 'Cohort' }],
         weekNumber: { type: Number, required: true, default: 1 },
         sessionDate: { type: Date, required: true },
         title: { type: String, required: true },

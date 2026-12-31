@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { User } from '../models/User.js';
-import { formatInterviewDate } from '../utils/dateFormat.js';
+import { formatInterviewDate, parseProgrammeDate } from '../utils/dateFormat.js';
 import { Application, ApplicationStatus } from '../models/Application.js';
 import { Applicant } from '../models/Applicants.js';
 import { Payment } from '../models/Payments.js';
@@ -726,7 +726,12 @@ export const logInterview = async (req: Request, res: Response) => {
 
         const isReschedule = !!placement.interviewScheduledAt;
 
-        placement.interviewScheduledAt = new Date(interviewScheduledAt);
+        const scheduledAt = parseProgrammeDate(interviewScheduledAt);
+        if (!scheduledAt) {
+            res.status(400).json({ message: 'Enter a valid interview date and time.' });
+            return;
+        }
+        placement.interviewScheduledAt = scheduledAt;
         placement.interviewFormat = interviewFormat;
         placement.interviewLink = interviewLink ? String(interviewLink).trim() : undefined;
         placement.interviewLocation = interviewLocation ? String(interviewLocation).trim() : undefined;
@@ -736,7 +741,7 @@ export const logInterview = async (req: Request, res: Response) => {
         await placement.save();
 
         const intern = await User.findById(placement.userId).select('fullName email timezone');
-        const formattedDate = formatInterviewDate(interviewScheduledAt, intern?.timezone);
+        const formattedDate = formatInterviewDate(scheduledAt);
 
         notificationEmitter.emit('partner.interview_logged', {
             opsEmail: env.OPS_EMAIL || env.EMAIL_REPLY_TO,
@@ -1467,7 +1472,12 @@ export const scheduleJobInterview = async (req: Request, res: Response) => {
 
         const isReschedule = !!application.interviewScheduledAt;
 
-        application.interviewScheduledAt = new Date(interviewScheduledAt);
+        const scheduledAt = parseProgrammeDate(interviewScheduledAt);
+        if (!scheduledAt) {
+            res.status(400).json({ message: 'Enter a valid interview date and time.' });
+            return;
+        }
+        application.interviewScheduledAt = scheduledAt;
         application.interviewFormat = interviewFormat;
         application.interviewLink = interviewLink ? String(interviewLink).trim() : undefined;
         application.interviewLocation = interviewLocation ? String(interviewLocation).trim() : undefined;
@@ -1477,7 +1487,7 @@ export const scheduleJobInterview = async (req: Request, res: Response) => {
         await application.save();
 
         const user = await User.findById(application.userId).select('fullName email timezone').lean();
-        const formattedDate = formatInterviewDate(interviewScheduledAt, (user as any)?.timezone);
+        const formattedDate = formatInterviewDate(scheduledAt);
 
         notificationEmitter.emit('jobApplication.interview_scheduled', {
             opsEmail: env.OPS_EMAIL || env.EMAIL_REPLY_TO,

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { Module } from '../models/Module.js';
 import { Progress } from '../models/Progress.js';
+import { Application } from '../models/Application.js';
 import { unlockNextModule } from '../services/lmsService.js';
 
 // ─── GET /api/v1/lms/modules ──────────────────────────────────────────────────
@@ -9,7 +10,11 @@ export const getModules = async (req: Request, res: Response) => {
     try {
         const userId = req.user!.id;
         // Participants only see published modules (or legacy modules where status is undefined)
-        const modules = await Module.find({ status: { $ne: 'draft' } }).populate('createdBy', 'fullName title').sort({ order: 1 });
+        const application = await Application.findOne({ userId: new Types.ObjectId(userId) }).select('cohortId');
+        const cohortFilter = application?.cohortId
+            ? { $or: [{ cohortId: application.cohortId }, { cohortId: null }] }
+            : { cohortId: null };
+        const modules = await Module.find({ status: { $ne: 'draft' }, ...cohortFilter }).populate('createdBy', 'fullName title').sort({ order: 1 });
         const progressList = await Progress.find({ userId: new Types.ObjectId(userId) });
         const progressMap = new Map(progressList.map(p => [p.moduleId.toString(), p]));
 

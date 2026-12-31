@@ -1,5 +1,7 @@
 "use client";
 
+import { programmeDateTimeInput } from "@/lib/programme-time";
+
 import { hiringOutcomeLabels } from "@/lib/api/services";
 
 import { useEffect, useState } from "react";
@@ -258,11 +260,7 @@ export default function MyPlacementsPage() {
                     {p.hiringOutcome?.status !== "hire_confirmed" && <button
                       onClick={() => {
                         setActiveInterviewPlacement(p);
-                        setInterviewDate(p.interviewScheduledAt ? (() => {
-                          const d = new Date(p.interviewScheduledAt);
-                          const pad = (n: number) => String(n).padStart(2, "0");
-                          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                        })() : "");
+                        setInterviewDate(p.interviewScheduledAt ? programmeDateTimeInput(p.interviewScheduledAt) : "");
                         setInterviewFormat(p.interviewFormat || "Video");
                         setInterviewLink(p.interviewLink || "");
                         setInterviewLocation(p.interviewLocation || "");
@@ -353,7 +351,7 @@ export default function MyPlacementsPage() {
 
             <form onSubmit={handleSaveInterview} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Interview Date &amp; Time</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Interview Date &amp; Time (WAT, UTC+1)</label>
                 <input
                   type="datetime-local"
                   required

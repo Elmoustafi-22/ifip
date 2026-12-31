@@ -373,6 +373,7 @@ export interface ModuleTask {
 }
 
 export interface LMSModule {
+  cohortId?: string | null;
   _id: string;
   title: string;
   description: string;
@@ -433,6 +434,8 @@ export interface MyTaskRewardSummary {
 
 export interface ProgrammeSession {
   _id: string;
+  invitedCohortIds?: string[];
+  notifyInvitations?: boolean;
   cohortId?: any;
   weekNumber: number;
   sessionDate: string;
@@ -1358,6 +1361,31 @@ export const getAdminSchedule = async (params?: { cohortId?: string; weekNumber?
 
 export const createAdminSession = async (payload: Partial<ProgrammeSession>): Promise<{ message: string; session: ProgrammeSession }> => {
   const { data } = await authClient.post("/admin/schedule", payload);
+  return data;
+};
+
+export const previewSessionInvitations = async (cohortIds: string[], assignedCohortId: string) => {
+  const { data } = await authClient.post<{ count: number; recipients: { userId: string; name: string; email: string }[] }>(
+    "/admin/schedule/invitations/preview", { cohortIds, assignedCohortId }
+  );
+  return data;
+};
+
+export const getSessionInvitations = async (id: string) => {
+  const { data } = await authClient.get<{ invitations: { _id: string; userId: { fullName?: string; email?: string } | null; status: string; attempts: number }[] }>(
+    `/admin/schedule/${id}/invitations`
+  );
+  return data.invitations;
+};
+
+export const retrySessionInvitations = async (id: string) => {
+  await authClient.post(`/admin/schedule/${id}/invitations/retry`);
+};
+
+export const sendSessionNotice = async (id: string, kind: "update" | "cancellation") => {
+  const { data } = await authClient.post<{ queued: number; failed: number }>(
+    `/admin/schedule/${id}/invitations/notice`, { kind }
+  );
   return data;
 };
 

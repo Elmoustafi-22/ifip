@@ -24,6 +24,10 @@ import {
   deleteAdminSession,
   togglePublishSession,
   bulkPublishScheduleWeek,
+  previewSessionInvitations,
+  getSessionInvitations,
+  retrySessionInvitations,
+  sendSessionNotice,
   getLMSModules,
   updateCohort,
   ProgrammeSession,
@@ -31,6 +35,7 @@ import {
 } from "@/lib/api/services";
 import { AdminCohortContext } from "../layout";
 import { buildWeekList, DEFAULT_TOTAL_WEEKS, MAX_TOTAL_WEEKS } from "@/lib/weeks";
+import { programmeDateTimeInput } from "@/lib/programme-time";
 
 const SESSION_TYPE_CONFIG: Record<string, { label: string; bg: string; dot: string }> = {
   orientation: { label: "Orientation", bg: "bg-purple-50 text-purple-700", dot: "bg-purple-500" },
@@ -66,6 +71,42 @@ export default function AdminSchedulePage() {
   const [order, setOrder] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
+  const [invitedCohortIds, setInvitedCohortIds] = useState<string[]>([]);
+  const [notifyInvitations, setNotifyInvitations] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewSessionInvitations>> | null>(null);
+  const [invitationError, setInvitationError] = useState("");
+  const [invitationStatus, setInvitationStatus] = useState<{ sessionId: string; rows: Awaited<ReturnType<typeof getSessionInvitations>> } | null>(null);
+
+  const handlePreviewInvitations = async () => {
+    try {
+      setInvitationError("");
+      setPreview(await previewSessionInvitations(invitedCohortIds, sessionCohortId));
+    } catch {
+      setInvitationError("Could not preview recipients. Check the selected cohorts.");
+    }
+  };
+
+  const handleInvitationStatus = async (id: string, retry = false) => {
+    try {
+      if (retry) await retrySessionInvitations(id);
+      setInvitationStatus({ sessionId: id, rows: await getSessionInvitations(id) });
+    } catch {
+      alert("Could not load or retry session invitations.");
+    }
+  };
+
+  const handleSessionNotice = async (id: string, kind: "update" | "cancellation") => {
+    const action = kind === "cancellation" ? "Cancel this session and email invited participants?" : "Email invited participants the saved session details?";
+    if (!confirm(action)) return;
+    try {
+      const result = await sendSessionNotice(id, kind);
+      alert(`Notice queued for ${result.queued} participant(s). ${result.failed} failed.`);
+      setInvitationStatus(null);
+      fetchData();
+    } catch {
+      alert("Could not process the notice. You can retry the same action.");
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -98,7 +139,7 @@ export default function AdminSchedulePage() {
     // Default session date to current or upcoming date formatted for datetime-local input
     const now = new Date();
     now.setMinutes(0);
-    const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const localIso = programmeDateTimeInput(now.toISOString());
     setSessionDate(localIso);
 
     setSessionType("live_class");
@@ -109,6 +150,10 @@ export default function AdminSchedulePage() {
     setDurationMinutes(60);
     setIsPublished(true);
     setOrder(0);
+    setInvitedCohortIds([]);
+    setNotifyInvitations(false);
+    setPreview(null);
+    setInvitationError("");
     setSessionCohortId(selectedCohortId && selectedCohortId !== "unassigned" ? selectedCohortId : "");
     setModalOpen(true);
   };
@@ -118,9 +163,11 @@ export default function AdminSchedulePage() {
     setTitle(sess.title);
     setWeekNumber(sess.weekNumber);
 
-    const d = new Date(sess.sessionDate);
-    const localIso = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    setSessionDate(localIso);
+    setSessionDate(programmeDateTimeInput(sess.sessionDate));
+    setInvitedCohortIds((sess.invitedCohortIds || []).map(String));
+    setNotifyInvitations(false);
+    setPreview(null);
+    setInvitationError("");
 
     setSessionType(sess.sessionType);
     setDescription(sess.description || "");
@@ -177,7 +224,7 @@ export default function AdminSchedulePage() {
     const payload: Partial<ProgrammeSession> = {
       title,
       weekNumber: Number(weekNumber),
-      sessionDate: new Date(sessionDate).toISOString(),
+      sessionDate: `${sessionDate}+01:00`,
       sessionType,
       description: description || undefined,
       moduleId: moduleId || undefined,
@@ -186,7 +233,9 @@ export default function AdminSchedulePage() {
       durationMinutes: Number(durationMinutes),
       isPublished,
       order: Number(order),
-      cohortId: sessionCohortId || undefined
+      cohortId: sessionCohortId || null,
+      invitedCohortIds,
+      notifyInvitations
     };
 
     try {
@@ -524,6 +573,12 @@ export default function AdminSchedulePage() {
                           >
                             <HiOutlinePencilSquare className="w-4 h-4" />
                           </button>
+                          {!!sess.invitedCohortIds?.length && (
+                            <button onClick={() => handleInvitationStatus(sess._id)}
+                              className="text-xs font-semibold text-[#000666] px-2 py-1">
+                              Invitations
+                            </button>
+                          )}
 
                           <button
                             onClick={() => handleDelete(sess._id)}
@@ -607,7 +662,7 @@ export default function AdminSchedulePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5 block">
-                    Session Date & Time *
+                    Session Date & Time * (WAT, UTC+1)
                   </label>
                   <input
                     type="datetime-local"
@@ -714,7 +769,11 @@ export default function AdminSchedulePage() {
                   </label>
                   <select
                     value={sessionCohortId}
-                    onChange={(e) => setSessionCohortId(e.target.value)}
+                    onChange={(e) => {
+                      setSessionCohortId(e.target.value);
+                      setInvitedCohortIds(ids => ids.filter(id => id !== e.target.value));
+                      setPreview(null);
+                    }}
                     className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none bg-white text-xs font-medium"
                   >
                     <option value="">Global (All Cohorts)</option>
@@ -726,6 +785,38 @@ export default function AdminSchedulePage() {
                   </select>
                 </div>
               </div>
+
+              <fieldset className="rounded-xl border border-slate-200 p-4 space-y-2">
+                <legend className="px-1 font-bold text-slate-700">Invite previous cohorts</legend>
+                <p className="text-slate-500">Selected participants receive the meeting link by email when this session is published.</p>
+                {cohorts.filter(c => c.status === "completed" && c._id !== sessionCohortId).map(c => (
+                  <label key={c._id} className="flex items-center gap-2">
+                    <input type="checkbox" checked={invitedCohortIds.includes(c._id)}
+                      onChange={e => {
+                        setInvitedCohortIds(ids => e.target.checked ? [...ids, c._id] : ids.filter(id => id !== c._id));
+                        setPreview(null);
+                      }} />
+                    {c.name}
+                  </label>
+                ))}
+                {!cohorts.some(c => c.status === "completed" && c._id !== sessionCohortId) &&
+                  <p className="text-slate-500">No other concluded cohorts available.</p>}
+                {!!invitedCohortIds.length && <>
+                  <button type="button" onClick={handlePreviewInvitations} className="font-semibold text-[#000666] underline">
+                    Preview recipients
+                  </button>
+                  {preview && <div className="text-slate-600">
+                    <p>{preview.count} recipient(s)</p>
+                    <ul className="max-h-32 overflow-y-auto">{preview.recipients.map(r =>
+                      <li key={r.userId}>{r.name} · {r.email}</li>)}</ul>
+                  </div>}
+                  {editingSession?.isPublished && <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={notifyInvitations} onChange={e => setNotifyInvitations(e.target.checked)} />
+                    Send pending invitations on save
+                  </label>}
+                </>}
+                {invitationError && <p role="alert" className="text-rose-700">{invitationError}</p>}
+              </fieldset>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -758,6 +849,27 @@ export default function AdminSchedulePage() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {invitationStatus && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-label="Session invitations" className="bg-white rounded-2xl p-6 w-full max-w-lg space-y-4">
+            <h3 className="font-bold text-[#000666]">Session invitations</h3>
+            <ul className="max-h-64 overflow-y-auto space-y-1">
+              {invitationStatus.rows.map(row => <li key={row._id}>
+                {row.userId?.fullName || row.userId?.email || "Participant"} · {row.status} · {row.attempts} attempt(s)
+              </li>)}
+              {!invitationStatus.rows.length && <li>No invitations recorded yet.</li>}
+            </ul>
+            <div className="flex gap-4">
+              <button className="font-semibold text-[#000666]" onClick={() => handleInvitationStatus(invitationStatus.sessionId, true)}>Retry pending or failed</button>
+              <button onClick={() => setInvitationStatus(null)}>Close</button>
+            </div>
+            <div className="flex flex-wrap gap-4 border-t border-slate-200 pt-3">
+              <button className="font-semibold text-[#000666]" onClick={() => handleSessionNotice(invitationStatus.sessionId, "update")}>Email saved update</button>
+              <button className="font-semibold text-rose-700" onClick={() => handleSessionNotice(invitationStatus.sessionId, "cancellation")}>Cancel and email</button>
+            </div>
           </div>
         </div>
       )}

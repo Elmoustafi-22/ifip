@@ -1,5 +1,7 @@
 "use client";
 
+import { programmeDateTimeInput } from "@/lib/programme-time";
+
 import { hiringOutcomeLabels } from "@/lib/api/services";
 
 import { useEffect, useState, useMemo } from "react";
@@ -114,7 +116,7 @@ export default function JobOpeningApplicationsReviewPage() {
     setActiveApp(app);
     setInterviewDate(
       app.interviewScheduledAt
-        ? new Date(app.interviewScheduledAt).toISOString().slice(0, 16)
+        ? programmeDateTimeInput(app.interviewScheduledAt)
         : ""
     );
     setInterviewFormat(app.interviewFormat || "Video");
@@ -145,7 +147,7 @@ export default function JobOpeningApplicationsReviewPage() {
 
     try {
       await scheduleJobInterview(openingId, activeApp._id, {
-        interviewScheduledAt: interviewDate,
+        interviewScheduledAt: `${interviewDate}+01:00`,
         interviewFormat,
         interviewLink: interviewLink.trim() || undefined,
         interviewLocation: interviewLocation.trim() || undefined,
@@ -157,7 +159,7 @@ export default function JobOpeningApplicationsReviewPage() {
             ? {
                 ...app,
                 status: "interview_scheduled",
-                interviewScheduledAt: interviewDate,
+                interviewScheduledAt: `${interviewDate}+01:00`,
                 interviewFormat,
                 interviewLink: interviewLink.trim() || undefined,
                 interviewLocation: interviewLocation.trim() || undefined,
@@ -900,7 +902,7 @@ export default function JobOpeningApplicationsReviewPage() {
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
                   Date and Time <span className="text-rose-500">*</span>
-                  <span className="text-[11px] text-slate-400 font-normal ml-1.5 lowercase tracking-normal">(ensure am/pm is set correctly)</span>
+                  <span className="text-[11px] text-slate-400 font-normal ml-1.5 normal-case tracking-normal">(WAT, UTC+1)</span>
                 </label>
                 <input
                   type="datetime-local"

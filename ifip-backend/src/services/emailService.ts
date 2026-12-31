@@ -31,7 +31,7 @@ export async function sendMarketingEmail(to: string, subject: string, html: stri
     }, { idempotencyKey });
 }
 
-const send = async (to: string, subject: string, html: string, senderName: string = EMAIL_SENDERS.DEFAULT, reportFailure = false, metadata?: Record<string, string>) => {
+const send = async (to: string, subject: string, html: string, senderName: string = EMAIL_SENDERS.DEFAULT, reportFailure = false, metadata?: Record<string, string>, idempotencyKey?: string) => {
     if (isLocalTestMode() && process.env.IFIP_TEST_EMAIL_DELIVERY === 'true' && !isAllowedTestRecipient(to)) {
         throw new Error('Recipient is not in the local test email allowlist.');
     }
@@ -58,7 +58,7 @@ const send = async (to: string, subject: string, html: string, senderName: strin
             subject,
             html: htmlWithFooter,
             ...(metadata ? { metadata } : {}),
-        });
+        }, idempotencyKey ? { idempotencyKey } : undefined);
         if (!reportFailure) console.log(`[EmailService] Queued email "${subject}" to ${to} (${senderName})`);
         return result;
     } catch (err: unknown) {
@@ -90,6 +90,28 @@ const LOGO_WHITE_WORDMARK_URL = "https://res.cloudinary.com/dwryrfa1u/image/uplo
 const wrapperStyle = "background-color: #FFF9EF; padding: 12px 6px; font-family: 'Sora', 'Segoe UI', Arial, sans-serif; min-height: 100%;";
 const cardStyle = "width: 100%; max-width: 680px; margin: 0 auto; bg-color: #FFFFFF; background-color: #FFFFFF; border: 1px solid #E7E2D8; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,6,102,0.03);";
 const contentContainerStyle = "padding: 20px 18px;";
+
+export async function sendSessionInvitationEmail(
+    to: string, name: string, title: string, date: string, duration: number,
+    platform: string, meetingUrl: string, idempotencyKey: string, kind: 'invitation' | 'update' | 'cancellation' = 'invitation'
+) {
+    const escape = escapeAnnouncementHtml;
+    const heading = kind === 'update' ? 'IFIP Session Update' : kind === 'cancellation' ? 'IFIP Session Cancelled' : 'IFIP Session Invitation';
+    const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:24px;color:#17214a">
+        <h1>${heading}</h1>
+        <p>Dear ${escape(name)},</p>
+        <p>${kind === 'cancellation' ? 'This session has been cancelled.' : kind === 'update' ? 'The session details have been updated.' : 'You are invited to join an upcoming IFIP programme session.'}</p>
+        <p><strong>Session:</strong> ${escape(title)}<br>
+        <strong>Date and time:</strong> ${escape(date)}<br>
+        <strong>Duration:</strong> ${duration} minutes<br>
+        <strong>Platform:</strong> ${escape(platform)}</p>
+        ${kind !== 'cancellation' ? `<p><a href="${escape(meetingUrl)}" style="background:#000666;color:white;padding:12px 18px;border-radius:8px;display:inline-block">Join Session</a></p>` : ''}
+        <p>We look forward to your participation.</p><p>IFIP Programme Team</p></div>`;
+    const result = await send(to, `${heading} — ${title.replace(/[\r\n]/g, ' ')}`, html, EMAIL_SENDERS.ACADEMIC, true, undefined, idempotencyKey);
+    if (result && ['failed', 'bounced', 'suppressed', 'cancelled', 'complained'].includes(result.status)) {
+        throw new Error('Session email was not accepted for delivery.');
+    }
+}
 
 export const sendOtpEmail = async (to: string, otp: string, requestId?: string) => {
     const formattedCode = otp;

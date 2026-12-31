@@ -4,6 +4,8 @@ import { ProgrammeSession } from '../models/ProgrammeSession.js';
 import { Application } from '../models/Application.js';
 import { validateWeekForCohort, DEFAULT_TOTAL_WEEKS } from '../utils/cohortWeeks.js';
 import { Cohort } from '../models/Cohort.js';
+import { parseProgrammeDate } from '../utils/dateFormat.js';
+import { dispatchSafely, InvitationInputError, validateInviteCohorts, validMeetingUrl } from '../services/sessionInvitations.js';
 
 // ─── ADMIN: Get all sessions ──────────────────────────────────────────────────
 export const getAdminSessions = async (req: Request, res: Response) => {
@@ -56,11 +58,18 @@ export const createAdminSession = async (req: Request, res: Response) => {
             durationMinutes,
             isPublished,
             order,
+            invitedCohortIds,
         } = req.body;
 
         if (!sessionDate || !title) {
             res.status(400).json({ message: 'sessionDate and title are required.' });
             return;
+        }
+        const date = parseProgrammeDate(sessionDate);
+        if (!date) { res.status(400).json({ message: 'Enter a valid session date and time.' }); return; }
+        const invited = await validateInviteCohorts(invitedCohortIds, cohortId);
+        if (invited.length && !validMeetingUrl(meetingUrl)) {
+            res.status(400).json({ message: 'A meeting link is required for invitations.' }); return;
         }
 
         const weekError = await validateWeekForCohort(cohortId, weekNumber !== undefined ? Number(weekNumber) : 1);
@@ -72,7 +81,8 @@ export const createAdminSession = async (req: Request, res: Response) => {
         const session = new ProgrammeSession({
             cohortId: cohortId ? new Types.ObjectId(cohortId) : undefined,
             weekNumber: weekNumber !== undefined ? Number(weekNumber) : 1,
-            sessionDate: new Date(sessionDate),
+            sessionDate: date,
+            invitedCohortIds: invited,
             title,
             sessionType: sessionType || 'live_class',
             description,
@@ -86,12 +96,14 @@ export const createAdminSession = async (req: Request, res: Response) => {
         });
 
         await session.save();
+        if (session.isPublished) void dispatchSafely(session);
         const populated = await ProgrammeSession.findById(session._id)
             .populate('moduleId', 'title order contentType')
             .populate('cohortId', 'name');
 
         res.status(201).json({ message: 'Programme session created successfully.', session: populated });
     } catch (e: any) {
+        if (e instanceof InvitationInputError) { res.status(400).json({ message: e.message }); return; }
         res.status(500).json({ message: 'Error creating programme session.', error: e.message });
     }
 };
@@ -113,6 +125,8 @@ export const updateAdminSession = async (req: Request, res: Response) => {
             durationMinutes,
             isPublished,
             order,
+            invitedCohortIds,
+            notifyInvitations,
         } = req.body;
 
         const session = await ProgrammeSession.findById(id);
@@ -120,12 +134,25 @@ export const updateAdminSession = async (req: Request, res: Response) => {
             res.status(404).json({ message: 'Programme session not found.' });
             return;
         }
+        const wasPublished = session.isPublished;
+        if (invitedCohortIds !== undefined || cohortId !== undefined) {
+            session.invitedCohortIds = await validateInviteCohorts(
+                invitedCohortIds ?? session.invitedCohortIds.map(String), cohortId !== undefined ? cohortId : session.cohortId
+            );
+        }
+        if (session.invitedCohortIds?.length && !validMeetingUrl(meetingUrl ?? session.meetingUrl)) {
+            res.status(400).json({ message: 'A meeting link is required for invitations.' }); return;
+        }
 
         if (cohortId !== undefined) {
             session.cohortId = cohortId ? new Types.ObjectId(cohortId) : undefined;
         }
         if (weekNumber !== undefined) session.weekNumber = Number(weekNumber);
-        if (sessionDate !== undefined) session.sessionDate = new Date(sessionDate);
+        if (sessionDate !== undefined) {
+            const date = parseProgrammeDate(sessionDate);
+            if (!date) { res.status(400).json({ message: 'Enter a valid session date and time.' }); return; }
+            session.sessionDate = date;
+        }
         if (title !== undefined) session.title = title;
         if (sessionType !== undefined) session.sessionType = sessionType;
         if (description !== undefined) session.description = description;
@@ -147,6 +174,7 @@ export const updateAdminSession = async (req: Request, res: Response) => {
         }
 
         await session.save();
+        if (session.isPublished && (!wasPublished || notifyInvitations === true)) void dispatchSafely(session);
 
         const populated = await ProgrammeSession.findById(session._id)
             .populate('moduleId', 'title order contentType')
@@ -154,6 +182,7 @@ export const updateAdminSession = async (req: Request, res: Response) => {
 
         res.json({ message: 'Programme session updated successfully.', session: populated });
     } catch (e: any) {
+        if (e instanceof InvitationInputError) { res.status(400).json({ message: e.message }); return; }
         res.status(500).json({ message: 'Error updating programme session.', error: e.message });
     }
 };
@@ -184,6 +213,7 @@ export const togglePublishSession = async (req: Request, res: Response) => {
         }
         session.isPublished = !session.isPublished;
         await session.save();
+        if (session.isPublished) void dispatchSafely(session);
         res.json({ message: `Session ${session.isPublished ? 'published' : 'unpublished'} successfully.`, session });
     } catch (e: any) {
         res.status(500).json({ message: 'Error updating publish status.', error: e.message });
@@ -202,7 +232,12 @@ export const bulkPublishWeek = async (req: Request, res: Response) => {
         if (cohortId) {
             filter.cohortId = new Types.ObjectId(cohortId);
         }
+        const newlyPublished = isPublished ? await ProgrammeSession.find({ ...filter, isPublished: false }) : [];
         await ProgrammeSession.updateMany(filter, { $set: { isPublished: Boolean(isPublished) } });
+        for (const session of newlyPublished) {
+            session.isPublished = true;
+            void dispatchSafely(session);
+        }
         res.json({ message: `All sessions for week ${weekNumber} updated.` });
     } catch (e: any) {
         res.status(500).json({ message: 'Error updating week publish status.', error: e.message });

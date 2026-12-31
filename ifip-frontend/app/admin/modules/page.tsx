@@ -263,7 +263,13 @@ export default function AdminModulesPage() {
     fetchModules();
   }, []);
 
-  const filteredModules = modules.filter((mod) => {
+  const cohortModules = modules.filter((mod) => {
+    if (!selectedCohortId) return true;
+    if (selectedCohortId === "unassigned") return !mod.cohortId;
+    return mod.cohortId === selectedCohortId;
+  });
+
+  const filteredModules = cohortModules.filter((mod) => {
     const currentStatus = (mod.moduleStatus || mod.status || "published") as "draft" | "published" | "archived";
     if (statusFilter === "all") return true;
     return currentStatus === statusFilter;
@@ -421,7 +427,7 @@ export default function AdminModulesPage() {
     setActiveTab("outline");
     setTitle("");
     setDescription("");
-    const nextOrder = modules.length > 0 ? modules[modules.length - 1].order + 1 : 1;
+    const nextOrder = cohortModules.length > 0 ? Math.max(...cohortModules.map(m => m.order)) + 1 : 1;
     setOrder(nextOrder);
     const targetCohortId = (selectedCohortId === "unassigned") ? "" : selectedCohortId;
     const targetTotalWeeks = getCohortTotalWeeks(targetCohortId);
@@ -717,7 +723,7 @@ export default function AdminModulesPage() {
         >
           <span>All</span>
           <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.2 rounded-md font-bold transition-colors bg-slate-100 text-slate-600">
-            {modules.length}
+            {cohortModules.length}
           </span>
         </button>
         <button
@@ -730,7 +736,7 @@ export default function AdminModulesPage() {
         >
           <span>Drafts</span>
           <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.2 rounded-md font-bold transition-colors bg-slate-100 text-slate-600">
-            {modules.filter(m => (m.moduleStatus || m.status || 'published') === 'draft').length}
+            {cohortModules.filter(m => (m.moduleStatus || m.status || 'published') === 'draft').length}
           </span>
         </button>
         <button
@@ -744,7 +750,7 @@ export default function AdminModulesPage() {
           <span className="hidden min-[400px]:inline">Published</span>
           <span className="min-[400px]:hidden">Live</span>
           <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.2 rounded-md font-bold transition-colors bg-slate-100 text-slate-600">
-            {modules.filter(m => (m.moduleStatus || m.status || 'published') === 'published').length}
+            {cohortModules.filter(m => (m.moduleStatus || m.status || 'published') === 'published').length}
           </span>
         </button>
         <button
@@ -758,7 +764,7 @@ export default function AdminModulesPage() {
           <span className="hidden min-[400px]:inline">Archived</span>
           <span className="min-[400px]:hidden">Arch.</span>
           <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.2 rounded-md font-bold transition-colors bg-slate-100 text-slate-600">
-            {modules.filter(m => (m.moduleStatus || m.status || 'published') === 'archived').length}
+            {cohortModules.filter(m => (m.moduleStatus || m.status || 'published') === 'archived').length}
           </span>
         </button>
       </div>

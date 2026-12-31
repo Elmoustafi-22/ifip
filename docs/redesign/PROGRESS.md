@@ -1,5 +1,11 @@
 # IFIP modernization progress
 
+## Session invitations for concluded cohorts
+
+Implemented locally. Admins can select concluded cohorts on a programme session, preview recipients, and review or retry invitation queueing. Publication sends invitations without changing cohort membership or coursework. Explicit update and cancellation actions notify previously invited participants. Session forms and invitation emails use WAT.
+
+Frontend and backend TypeScript checks and the programme time unit tests passed. Database-backed invitation, browser and provider delivery checks remain open. No live emails were sent during verification.
+
 ## Applicant email verification and returning applicants review
 
 - Source review only. The screenshot text maps to the frontend Axios no-response branch. It does not establish whether the start request reached the API or whether mail was sent. An old resume link exchanges its token for the original applicant draft; a fresh OTP selects the active cohort and creates or reuses its draft.
@@ -786,3 +792,9 @@ Docker setup started the isolated services. Two seed runs succeeded. `npm run ve
 
 - Updated Admin cohort create/edit controls for registration and training to use native date-time inputs. Times use the device’s local time zone. Unchanged timestamps retain their original precision.
 - Frontend TypeScript build configuration check and git diff --check passed. Browser and live save verification were not run.
+
+# Cohort curriculum filtering
+
+The admin curriculum editor now filters modules and status counts by the selected cohort. The participant module list includes the participant's cohort and global modules. No existing module assignments were changed.
+
+Frontend `npm.cmd exec -- tsc --noEmit --incremental false` and backend `npm.cmd exec -- tsc --noEmit` passed. `git diff --check` passed. Live cohort switching and rendered participant views remain unverified.

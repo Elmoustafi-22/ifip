@@ -153,7 +153,7 @@ export const processInterviewReminders = async (): Promise<void> => {
         for (const target of targets) {
             const is1hReminder = target.needs1h;
             const timeframeLabel = is1hReminder ? 'in 1 hour (starting soon)' : 'tomorrow';
-            const formattedDate = formatInterviewDate(target.scheduledAt, (target as any).candidateTimezone);
+            const formattedDate = formatInterviewDate(target.scheduledAt);
 
             // Mark flag in DB immediately to prevent duplicate processing
             const updateField = is1hReminder ? { reminder1hSent: true } : { reminder24hSent: true };
