@@ -162,7 +162,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const cohortName = userData.cohort?.name;
   const cohortStartLabel = Number.isFinite(startTime) ? cohortDateFormatter.format(startTime) : null;
   const isLaunched = isAdmin || userData.dashboardViewOverride === "unlocked"
-    || (userData.dashboardViewOverride !== "coming_soon" && currentTime >= startTime);
+    || currentTime >= startTime;
   const jobAccessTime = startTime + 21 * 24 * 60 * 60 * 1000;
   const hasJobAccess = isAdmin || (userData.role === "participant" && Number.isFinite(startTime) && currentTime >= jobAccessTime);
   const workspace = userData.role === "applicant" ? "Applicant dashboard" : "Participant dashboard";

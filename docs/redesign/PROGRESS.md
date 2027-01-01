@@ -798,3 +798,10 @@ Docker setup started the isolated services. Two seed runs succeeded. `npm run ve
 The admin curriculum editor now filters modules and status counts by the selected cohort. The participant module list includes the participant's cohort and global modules. No existing module assignments were changed.
 
 Frontend `npm.cmd exec -- tsc --noEmit --incremental false` and backend `npm.cmd exec -- tsc --noEmit` passed. `git diff --check` passed. Live cohort switching and rendered participant views remain unverified.
+
+## Cohort training and registration overlap
+
+- Cohort creation and editing now allow training to start before registration closes. Registration and training date ranges are still validated independently.
+- Verification: backend `node node_modules/typescript/bin/tsc --noEmit --incremental false` and `git diff --check` passed. The admin form and database save were not exercised live.
+
+- Participant dashboard now unlocks at the cohort training start time even when the Coming Soon override is set. The Unlocked override still permits early access. Frontend build TypeScript and git diff --check passed; rendered timing behavior was not tested.

@@ -627,9 +627,8 @@ async function validateCohortIntake(cohort: InstanceType<typeof Cohort>, res: Re
     const { startDate, endDate, registrationStartDate, registrationEndDate, cohortCap, name } = cohort;
     if (!Number.isSafeInteger(cohortCap) || cohortCap < 1 || name.length > 120 ||
         registrationEndDate < registrationStartDate ||
-        (startDate && startDate < registrationEndDate) ||
         (endDate && endDate < (startDate ?? registrationEndDate))) {
-        res.status(400).json({ message: 'Enter a positive whole-number capacity and dates in order: registration opens, registration closes, training starts, training ends.' });
+        res.status(400).json({ message: 'Enter a positive whole-number capacity. Registration must close on or after it opens, and training must end on or after it starts.' });
         return false;
     }
     if (cohort.status === 'upcoming' && await Cohort.exists({
