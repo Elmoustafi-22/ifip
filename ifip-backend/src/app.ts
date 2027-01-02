@@ -163,6 +163,7 @@ const authLimiter = rateLimit({
     max: 20,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => ['/refresh', '/me', '/logout'].includes(req.path),
     keyGenerator: (req) => {
         const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
         return email ? `auth:${email}` : (req.ip || 'unknown');
