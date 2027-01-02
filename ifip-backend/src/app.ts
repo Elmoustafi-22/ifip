@@ -158,7 +158,16 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 // max: 10 gives headroom for shared networks (university campuses, corporate
 // NAT, mobile carriers) without opening the door to abuse.
 const otpIpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false });
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => {
+        const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        return email ? `auth:${email}` : (req.ip || 'unknown');
+    },
+});
 const paymentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 app.use('/api/v1/applicants/start', otpIpLimiter, otpEmailLimiter);
